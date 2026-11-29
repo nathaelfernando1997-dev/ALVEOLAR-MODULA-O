@@ -20,7 +20,7 @@ function montar(root: HTMLElement, D: any, nome: string) {
   S.add(new THREE.AmbientLight(0xffffff,1.4),new THREE.HemisphereLight(0xffffff,0xb8b2a6,0.8));const sol=new THREE.DirectionalLight(0xffffff,1.3);sol.position.set(-30,-40,60);S.add(sol);
   const box=new THREE.BoxGeometry(1,1,1),ar=new THREE.EdgesGeometry(box);
   const mat=(c,o)=>new THREE.MeshStandardMaterial({color:c,roughness:0.9,transparent:true,opacity:o,depthWrite:false,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
-  const MW=[mat(0xe9e6e1,0.16),mat(0xdcd6cc,0.18)],ML=mat(0xb0b7c0,0.10);const EM=new THREE.LineBasicMaterial({color:0x8a8780,transparent:true,opacity:0.18});const EST=[];
+  const MW=[mat(0x9c958a,0.30),mat(0x8d867b,0.32)],ML=mat(0x7d8894,0.16);const EM=new THREE.LineBasicMaterial({color:0x3f3c36,transparent:true,opacity:0.5});const EST=[];
   const G=D.pavs.map(()=>new THREE.Group());G.forEach(g=>S.add(g));const bbP=D.pavs.map(()=>new THREE.Box3());
   for(const c of D.cx){const [pv,tp,ab,x0,y0,z0,x1,y1,z1]=c;if(tp===2)continue;const m=new THREE.Mesh(box,tp===1?ML:MW[ab]);m.renderOrder=1;
     m.scale.set(Math.max(x1-x0-(tp?0.006:0),0.01),Math.max(y1-y0-(tp?0.006:0),0.01),Math.max(z1-z0,0.01));m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
