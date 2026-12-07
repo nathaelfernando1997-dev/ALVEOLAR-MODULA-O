@@ -17,6 +17,7 @@ export interface Regras {
   larguraExcecao?: number; // painel acima da largura máxima, até esta medida, é fabricado por exceção (só aviso na conferência)
   coluna: number;          // 0,15 entre painéis
   folga: number;           // 0,05 tirado de cada painel
+  pilarCantoL?: number;    // canto em L: os dois painéis param a esta distância da face de fora da outra parede (pilar no canto); 0 = não
   boneca: number;          // 0,10 lateral e embaixo
   acrescimoLargura: number;// +0,10 nos recortes
   janelaDesce: number;     // 0,05 (recorte desce e sobe 5 cm)
@@ -1019,4 +1020,47 @@ export function resumo(P: Painel[]) {
   const bruta = P.reduce((s, p) => s + areaPainel(p), 0);
   const rec = P.reduce((s, p) => s + p.recortes.reduce((t, r) => t + r.w * r.h, 0), 0);
   return { qtd: P.length, bruta, recortes: rec, liquida: bruta - rec };
+}
+
+  // canto em L com pilar: os dois painéis param a r.pilarCantoL (ex.: 0,19) da face de fora da outra parede
+export function pilarCantoL(P: Painel[], todos: Trecho[], r: Regras) {
+  if (r.pilarCantoL && r.pilarCantoL > 0) {
+    const pc = r.pilarCantoL, fim = (p: Painel) => p.a + p.larg;
+    for (const p of P) {
+      for (const lado of [0, 1] as const) {
+        const e = lado ? fim(p) : p.a;
+        const tt = todos, tp = tt.find(t => t.id === p.trecho);
+        if (!tp || Math.abs((lado ? tp.e : tp.s) - e) > 0.3) continue;
+        const q = P.find(x => {
+          if (x === p || x.pav !== p.pav || x.o === p.o || Math.abs(x.c - e) > 0.3) return false;
+          if (!(Math.abs(x.a - p.c) < 0.35 || Math.abs(fim(x) - p.c) < 0.35)) return false;
+          const tq = tt.find(t => t.id === x.trecho);   // L de verdade: as duas paredes terminam no canto
+          return !!tq && Math.min(Math.abs(tq.s - p.c), Math.abs(tq.e - p.c)) <= 0.3;
+        });
+        if (!q) continue;
+        const meia = 0.075; 
+        if (lado) { const novo = q.c + meia - pc; if (novo < e + 0.05) { p.larg = novo - p.a; p.b = p.a + p.larg + r.folga; p.comp = p.b - p.a; } }
+        else { const novo = q.c - meia + pc; if (novo > e - 0.05) { const d = novo - p.a; p.a = novo; p.larg -= d; p.comp = p.b - p.a; for (const rc of p.recortes) rc.dl -= d; } }
+      }
+    }
+  }
+  // encontro (T) com junta fora do padrão (ex.: na mudança de altura): os dois painéis ficam a pilarCantoL/2 do eixo da parede que chega
+  if (r.pilarCantoL && r.pilarCantoL > 0) {
+    const pc = r.pilarCantoL, lin = new Map<string, Painel[]>();
+    for (const p of P) { const k = `${p.pav}|${p.o}|${Math.round(p.c * 20)}`; (lin.get(k) ?? lin.set(k, []).get(k)!).push(p); }
+    for (const ps of lin.values()) {
+      ps.sort((x, y) => x.a - y.a);
+      for (let i = 0; i < ps.length - 1; i++) {
+        const p = ps[i], q = ps[i + 1], f = p.a + p.larg, gap = q.a - f;
+        if (gap > 0.4 || Math.abs(gap - pc) < 0.005) continue;
+        const x = todos.find(t => t.pav === p.pav && t.o !== p.o && t.c > f - 0.12 && t.c < q.a + 0.12 && Math.min(Math.abs(t.s - p.c), Math.abs(t.e - p.c)) < 0.3)
+          ?? P.find(t => t.pav === p.pav && t.o !== p.o && t.c > f - 0.12 && t.c < q.a + 0.12 && Math.min(Math.abs(t.a - p.c), Math.abs(t.a + t.larg - p.c)) < 0.35);
+        if (!x) continue;
+        const na = x.c - pc / 2, nb = x.c + pc / 2;
+        if (p.recortes.some(rc => p.a + rc.dl + rc.w > na) || q.recortes.some(rc => q.a + rc.dl < nb)) continue;
+        p.larg = na - p.a; p.b = p.a + p.larg + r.folga; p.comp = p.b - p.a;
+        const d = nb - q.a; q.a = nb; q.larg -= d; for (const rc of q.recortes) rc.dl -= d; q.comp = q.b - q.a;
+      }
+    }
+  }
 }
