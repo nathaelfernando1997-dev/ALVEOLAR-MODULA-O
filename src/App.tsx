@@ -133,7 +133,7 @@ export default function App() {
   const [calcFund, setCalcFund] = useState(false);
   const [papelFund, setPapelFund] = useState<'a3' | 'a2'>('a2');
   const [parteFund, setParteFund] = useState<'todas' | 'plantas' | 'detalhe'>('todas');
-  const [modoFund, setModoFund] = useState<null | 'add' | 'rem' | 'mover' | 'origem' | { x: number; y: number }>(null);
+  const [modoFund, setModoFund] = useState<null | 'add' | 'rem' | 'mover' | 'origem' | 'ok' | { x: number; y: number }>(null);
   // aba atual também num ref: o carregamento (que demora) só troca de aba se o usuário não tiver saído dela
   const abaRef = useRef<Aba>('arquivo');
   const setAba = (a: Aba) => { abaRef.current = a; setAbaEstado(a); };
@@ -1145,6 +1145,7 @@ export default function App() {
             const geraPts = (pares: { x: number; y: number; x2: number; y2: number }[]) => pontosFundacao(tf, psf, regras.fundEspac ?? 0, { extra: doPav(aj.fundExtra), remover: doPav(aj.fundRemover), pares }, regras.fundJunta ?? 0.5, 3 * ({ ...ESTACA_PADRAO, ...(regras.estaca || {}) }).furo);
             const ptsW = geraPts(aj.fund?.auto2E ? doPav(aj.fundPar2) : []);   // no eixo das paredes (cálculo); segunda estaca por carga só com a opção ligada
             const pts = blocosDivisa(ptsW, tf, aj.fundDivisa || [], ({ ...BLOCO_PADRAO, ...(regras.bloco || {}) }).lado / 2);   // locação: bloco de divisa com a estaca para dentro
+            const okF = (p: { x: number; y: number }) => doPav(aj.fundOk).some(e => Math.hypot(e.x - p.x, e.y - p.y) < 0.15);   // bloco conferido na obra
             const og = aj.fundOrigem?.pav === pf.id ? aj.fundOrigem : null;
             const pOg = og ? pts.find(p => Math.hypot(p.x - og.x, p.y - og.y) < 0.15) : null;
             const origem = og ? { x: og.x + og.dx, y: og.y + og.dy } : null;
@@ -1267,12 +1268,13 @@ export default function App() {
               if (modoFund === 'add') { setAj({ ...aj, fundExtra: [...(aj.fundExtra || []), { pav: pf.id, ...noEixo(x, y) }] }); return; }
               const c = perto(x, y);
               if (modoFund === 'rem') { if (c && c.d < 0.5) setAj({ ...aj, ...tirar(c.p) }); return; }
+              if (modoFund === 'ok') { if (c && c.d < 0.5) { const ja = doPav(aj.fundOk).find(e => Math.hypot(e.x - c.p.x, e.y - c.p.y) < 0.15); setAj({ ...aj, fundOk: ja ? (aj.fundOk || []).filter(e => e !== ja) : [...(aj.fundOk || []), { pav: pf.id, x: c.p.x, y: c.p.y }] }); } return; }
               if (modoFund === 'origem') { if (c && c.d < 0.5) { setAj({ ...aj, fundOrigem: { pav: pf.id, x: c.p.x, y: c.p.y, dx: 0, dy: 0 } }); setModoFund(null); } return; }
               if (modoFund === 'mover') { if (c && c.d < 0.5) setModoFund({ x: c.p.wx ?? c.p.x, y: c.p.wy ?? c.p.y }); return; }
               // segundo clique do mover: tira o ponto de lá e põe aqui
               const t = tirar(modoFund); setAj({ ...aj, ...t, fundExtra: [...t.fundExtra, { pav: pf.id, ...noEixo(x, y) }] }); setModoFund('mover');
             };
-            const dicaModo = modoFund === 'add' ? 'Clique na planta onde quer o ponto (ele encosta no eixo da parede mais perto).' : modoFund === 'rem' ? 'Clique no ponto que quer tirar.' : modoFund === 'origem' ? 'Clique no ponto que será a origem.' : modoFund === 'mover' ? 'Clique no ponto que quer mover.' : modoFund ? 'Agora clique no lugar novo do ponto.' : '';
+            const dicaModo = modoFund === 'ok' ? 'Clique no bloco para marcar OK (verde); clique de novo para desmarcar.' : modoFund === 'add' ? 'Clique na planta onde quer o ponto (ele encosta no eixo da parede mais perto).' : modoFund === 'rem' ? 'Clique no ponto que quer tirar.' : modoFund === 'origem' ? 'Clique no ponto que será a origem.' : modoFund === 'mover' ? 'Clique no ponto que quer mover.' : modoFund ? 'Agora clique no lugar novo do ponto.' : '';
             const carimbo = (titulo: string, n: number, tot: number, obs?: string) => <div className="carimbo"><div><b>{titulo}</b><br />{projNome || base} · {pf.nome}</div><div>{obs ?? <>Origem: {origemDesc}<br />Medidas em metros · sem escala: use as cotas</>}</div><div>{new Date().toLocaleDateString('pt-BR')}<br />Folha {n}/{tot}</div></div>;
             const qL = quadroDe(pf, 6), qE = quadroDe(pf, 1.4);
             const linhasTab = loc.pts.map(p => <tr key={p.n}><td>B{p.n}</td><td>{p.eixo}</td><td>{br(p.X)}</td><td>{br(p.Y)}</td><td>{p.tipo === 'L' ? 'canto (L)' : p.tipo === 'T' ? 'encontro (T)' : p.tipo === 'X' ? 'cruzamento' : p.tipo}</td></tr>);
@@ -1345,6 +1347,13 @@ export default function App() {
                     {([['add', 'Acrescentar'], ['rem', 'Tirar'], ['mover', 'Mover']] as const).map(([k, t]) => <button key={k} className={modoFund === k || (k === 'mover' && typeof modoFund === 'object' && modoFund) ? 'on' : ''} onClick={() => { setModoFund(modoFund === k ? null : k); setVerFund('pontos'); }}>{t}</button>)}
                   </div>
                   {dicaModo && <p className="dica"><b>{dicaModo}</b> (clique de novo no botão para parar)</p>}
+                  <h3>Conferência na obra</h3>
+                  <p>{(() => { const ok = pts.filter(okF), ap = pts.filter(p => p.tipo === 'apoio'); return <><b>{ok.length} de {pts.length} blocos OK</b>{ap.length > 0 && <> · blocos de apoio: <b>{ap.filter(okF).length} de {ap.length}</b></>}</>; })()}</p>
+                  <div className="botoes">
+                    <button className={modoFund === 'ok' ? 'on' : ''} onClick={() => { setModoFund(modoFund === 'ok' ? null : 'ok'); setVerFund('pontos'); }}>Marcar blocos OK</button>
+                    {doPav(aj.fundOk).length > 0 && <button onClick={() => { if (confirm('Desmarcar todos os blocos OK deste projeto?')) setAj({ ...aj, fundOk: (aj.fundOk || []).filter(e => e.pav !== pf.id) }); }}>Desmarcar todos</button>}
+                  </div>
+                  {pts.some(p => !okF(p)) && <p className="dica">Faltam: {pts.filter(p => !okF(p)).map(p => `B${p.n}${p.tipo === 'apoio' ? ' (apoio)' : ''}`).join(', ')}</p>}
                   {(doPav(aj.fundExtra).length > 0 || doPav(aj.fundRemover).length > 0) && <button onClick={() => setAj({ ...aj, fundExtra: (aj.fundExtra || []).filter(e => e.pav !== pf.id), fundRemover: (aj.fundRemover || []).filter(e => e.pav !== pf.id) })}>Voltar aos pontos automáticos ({doPav(aj.fundExtra).length} acrescentados, {doPav(aj.fundRemover).length} tirados)</button>}
                   <details><summary>Baixar arquivos (DXF, DWG, PDF, CSV)</summary><div className="acoes">
                   <button onClick={() => baixar(base + '-fundacao.dxf', dxfFundacao(pf, tf, pts, arqF), 'application/dxf')}>Baixar planta de fundação (DXF)</button>
@@ -1502,6 +1511,7 @@ export default function App() {
                   {modoFund && verFund === 'pontos' && <rect x={-100000} y={-100000} width={200000} height={200000} fill="rgba(174,62,201,.04)" style={{ cursor: 'crosshair' }} onClick={e => {
                     const el = (e.target as SVGElement).ownerSVGElement!; const pt = el.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
                     const v = pt.matrixTransform((e.target as SVGGraphicsElement).getScreenCTM()!.inverse()); clique(q.iX(v.x), q.iY(v.y)); }} />}
+                  {verFund === 'pontos' && pts.filter(okF).map(p => <g key={'ok' + p.n} style={{ pointerEvents: 'none' }}><circle cx={q.X(p.x)} cy={q.Y(p.y)} r={0.32 * q.k} fill="rgba(47,158,68,.25)" stroke="#2f9e44" strokeWidth={0.05 * q.k} /><path d={`M${q.X(p.x) - 0.14 * q.k},${q.Y(p.y)} l${0.1 * q.k},${0.1 * q.k} l${0.2 * q.k},${-0.22 * q.k}`} fill="none" stroke="#2f9e44" strokeWidth={0.07 * q.k} strokeLinecap="round" strokeLinejoin="round" /></g>)}
                   {typeof modoFund === 'object' && modoFund && <circle cx={q.X(modoFund.x)} cy={q.Y(modoFund.y)} r={0.3 * q.k} fill="none" stroke="#ae3ec9" strokeWidth={6} />}
                 </ZoomSvg>}
                 {verFund !== 'folhas' && verFund !== 'bloco' && verFund !== 'estaca' && <p className="dica">{verFund === 'cargas' && resOk ? 'Carga de cada estaca (tf), já com a parede ajudando: verde = atende · laranja = passa da regra da ponta · vermelho = fator de segurança menor que 2.' : verFund === 'esperas' ? 'Painéis do térreo (azul e laranja alternados) com as esperas (x vermelho).' : 'Pontos de fundação nas paredes do térreo: verde = canto, encontro, ponta ou coluna · laranja = intermediário · roxo = acrescentado à mão. Mudou as paredes, a planta acompanha.'}</p>}

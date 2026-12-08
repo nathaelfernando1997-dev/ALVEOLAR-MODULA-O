@@ -427,6 +427,7 @@ export interface Ajustes {
   lajeNumFixa?: Record<string, number>;    // numeração das lajes congelada (chaveNumLaje -> número): etiquetas já impressas não mudam
   fundExtra?: { pav: string; x: number; y: number }[];     // pontos de fundação acrescentados à mão
   fundRemover?: { pav: string; x: number; y: number }[];
+  fundOk?: { pav: string; x: number; y: number }[];       // blocos conferidos na obra (marcados OK)
   fundPar2?: { pav: string; x: number; y: number; x2: number; y2: number }[];   // blocos de 2 estacas pedidos pelo cálculo (segunda estaca)
   fundDivisa?: ('esq' | 'dir' | 'fundo' | 'frente')[];   // lados do terreno com blocos de divisa (bloco encostado na divisa, estaca para dentro)   // pontos de fundação tirados à mão
   fundOrigem?: { pav: string; x: number; y: number; dx: number; dy: number };   // origem da locação: ponto escolhido + deslocamento (ex.: até a divisa)
