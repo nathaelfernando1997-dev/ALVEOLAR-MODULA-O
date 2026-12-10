@@ -2753,9 +2753,11 @@ function CardPortal({ projId, planta, logado }: { projId: string | null; planta:
 function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atualizar, trocar, projId, planta, quem }: { prod: Prod; ativos: Pavimento[]; calc: Calc; arqDe: (b: Box) => Prim[]; marcs: cloud.Marcacao[]; chave: string | null; logado: boolean; atualizar: () => void; trocar: () => void; projId: string | null; planta: () => ReturnType<typeof plantaPortal>; quem: string }) {
   const [pavV, setPavV] = useState(ativos[0]?.id ?? ''); const [tipoV, setTipoV] = useState<'Parede' | 'Laje'>('Parede');
   const sit = cloud.situacoes(marcs), atual = (c: string) => sit.get(c)?.atual?.etapa ?? null, fez = (c: string, e: cloud.Etapa) => !!sit.get(c)?.etapas.some(x => x.etapa === e);
-  // marcar daqui (sem o QR): escolhe a etapa, clica nas peças na planta ou digita os números, e grava tudo de uma vez
-  const [selModo, setSelModo] = useState(false); const [sel, setSel] = useState<string[]>([]); const [etapaM, setEtapaM] = useState<cloud.Etapa>('montada');
-  const [numsM, setNumsM] = useState(''); const [obsM, setObsM] = useState(''); const [msgM, setMsgM] = useState(''); const [gravando, setGravando] = useState(false);
+  // marcar pelo sistema (sem o QR): liga o modo, escolhe a etapa e cada clique numa peça grava na hora (clique de novo desfaz)
+  const [marcando, setMarcando] = useState(false); const [etapaM, setEtapaM] = useState<cloud.Etapa>('montada');
+  const [otim, setOtim] = useState<Record<string, cloud.Etapa>>({}); const [numsM, setNumsM] = useState(''); const [msgM, setMsgM] = useState(''); const [gravando, setGravando] = useState(false);
+  useEffect(() => { setOtim({}); }, [marcs]);
+  const atualV = (c: string) => { const o = otim[c]; return o === 'desfeita' ? null : o ?? atual(c); };
   const P = prod.pecas, tot = P.length;
   const conta = (e: cloud.Etapa, l = P) => l.filter(p => fez(p.codigo, e)).length;
   const probs = P.filter(p => atual(p.codigo) === 'problema');
@@ -2763,29 +2765,55 @@ function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atual
   const pav = ativos.find(p => p.id === pavV) || ativos[0], q = quadroDe(pav), sg = prod.sg;
   const pecasV = tipoV === 'Parede' ? calc.ps.filter(p => p.pav === pav.id).map(p => ({ cod: codigoParede(p, sg), num: p.num })) : calc.pl.filter(p => p.pav === pav.id).map(p => ({ cod: codigoLaje(p, sg), num: p.num }));
   const porNumeros = (t: string) => { const ns = new Set<number>(); for (const pt of t.split(/[,;\s]+/).filter(Boolean)) { const m = pt.match(/^(\d+)(?:-(\d+))?$/); if (!m) continue; const a = +m[1], b = m[2] ? +m[2] : a; for (let n = Math.min(a, b); n <= Math.max(a, b); n++) ns.add(n); } return pecasV.filter(x => ns.has(x.num)).map(x => x.cod); };
-  const alvo = [...new Set([...sel, ...porNumeros(numsM)])];
-  const gravar = async () => {
+  const alvo = porNumeros(numsM);
+  const por = (quem || 'escritório') + ' (pelo sistema)';
+  const umaPeca = async (c: string) => {
+    if (!projId || !chave || gravando) return;
+    const nova: cloud.Etapa = atualV(c) === etapaM ? 'desfeita' : etapaM;
+    setOtim(o => ({ ...o, [c]: nova })); setMsgM('');
+    try { await cloud.marcarPeca(projId, chave, c, nova, null, por); setMsgM(nova === 'desfeita' ? `${c}: desmarcada.` : `${c}: ${nomeEtapa(nova)} ✔`); atualizar(); }
+    catch (e) { setOtim(o => { const x = { ...o }; delete x[c]; return x; }); setMsgM(`${c}: não gravou — ${(e as Error).message}`); }
+  };
+  const varias = async () => {
     if (!projId || !chave || !alvo.length) return;
-    const nomeE = etapaM === 'desfeita' ? 'desfazer a última marcação' : nomeEtapa(etapaM);
-    if (!confirm(`Marcar ${alvo.length} peça(s) como "${nomeE}"?\n\n${alvo.join(', ')}`)) return;
+    if (!confirm(`Marcar ${alvo.length} peça(s) como "${nomeEtapa(etapaM)}"?\n\n${alvo.join(', ')}`)) return;
     setGravando(true); setMsgM(''); const falhas: string[] = [];
-    for (const c of alvo) { try { await cloud.marcarPeca(projId, chave, c, etapaM, obsM.trim() || null, (quem || 'escritório') + ' (pelo sistema)'); } catch (e) { falhas.push(`${c}: ${(e as Error).message}`); } }
-    setGravando(false); setMsgM(falhas.length ? `Gravou ${alvo.length - falhas.length} de ${alvo.length}. Não gravou: ${falhas.join(' · ')}` : `Gravado: ${alvo.length} peça(s) — ${nomeE}.`);
-    if (!falhas.length) { setSel([]); setNumsM(''); setObsM(''); }
+    for (const c of alvo) { try { await cloud.marcarPeca(projId, chave, c, etapaM, null, por); setOtim(o => ({ ...o, [c]: etapaM })); } catch (e) { falhas.push(`${c}: ${(e as Error).message}`); } }
+    setGravando(false); setMsgM(falhas.length ? `Gravou ${alvo.length - falhas.length} de ${alvo.length}. Não gravou: ${falhas.join(' · ')}` : `Gravado: ${alvo.length} peça(s) — ${nomeEtapa(etapaM)} ✔`);
+    if (!falhas.length) setNumsM('');
     atualizar();
   };
-  const clicouPeca = (e: { target: EventTarget }) => { if (!selModo) return; const c = (e.target as Element).closest?.('[data-cod]')?.getAttribute('data-cod'); if (c) setSel(s => s.includes(c) ? s.filter(x => x !== c) : [...s, c]); };
+  const clicouPeca = (e: { target: EventTarget }) => { if (!marcando) return; const c = (e.target as Element).closest?.('[data-cod]')?.getAttribute('data-cod'); if (c) umaPeca(c); };
   const desenho = arqSvg(q, arqDe(pav.box)) + (tipoV === 'Parede'
-    ? calc.ps.filter(p => p.pav === pav.id).map(p => { const c = corEtapa(atual(codigoParede(p, sg))); const [x1, y1, x2, y2] = p.o === 'H' ? [p.a, p.c, p.a + p.larg, p.c] : [p.c, p.a, p.c, p.a + p.larg]; return `<line x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="${c}" stroke-width="${0.16 * q.k}" opacity=".9"><title>${codigoParede(p, sg)} · ${nomeEtapa(atual(codigoParede(p, sg)))}</title></line>`; }).join('')
-    : calc.pl.filter(p => p.pav === pav.id).map(p => { const c = corEtapa(atual(codigoLaje(p, sg))); return `<rect x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="${c}" fill-opacity=".45" stroke="${c}" stroke-width="3"><title>${codigoLaje(p, sg)} · ${nomeEtapa(atual(codigoLaje(p, sg)))}</title></rect><text x="${q.X((p.x0 + p.x1) / 2)}" y="${q.Y((p.y0 + p.y1) / 2)}" font-size="${0.18 * q.k}" text-anchor="middle">L${p.num}</text>`; }).join(''));
+    ? calc.ps.filter(p => p.pav === pav.id).map(p => { const c = corEtapa(atualV(codigoParede(p, sg))); const [x1, y1, x2, y2] = p.o === 'H' ? [p.a, p.c, p.a + p.larg, p.c] : [p.c, p.a, p.c, p.a + p.larg]; return `<line x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="${c}" stroke-width="${0.16 * q.k}" opacity=".9"><title>${codigoParede(p, sg)} · ${nomeEtapa(atual(codigoParede(p, sg)))}</title></line>`; }).join('')
+    : calc.pl.filter(p => p.pav === pav.id).map(p => { const c = corEtapa(atualV(codigoLaje(p, sg))); return `<rect x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="${c}" fill-opacity=".45" stroke="${c}" stroke-width="3"><title>${codigoLaje(p, sg)} · ${nomeEtapa(atual(codigoLaje(p, sg)))}</title></rect><text x="${q.X((p.x0 + p.x1) / 2)}" y="${q.Y((p.y0 + p.y1) / 2)}" font-size="${0.18 * q.k}" text-anchor="middle">L${p.num}</text>`; }).join(''));
   const realce = calc.ps.filter(p => p.pav === pav.id && tipoV === 'Parede').map(p => { const c = codigoParede(p, sg); const [x1, y1, x2, y2] = p.o === 'H' ? [p.a, p.c, p.a + p.larg, p.c] : [p.c, p.a, p.c, p.a + p.larg]; const on = alvo.includes(c);
-      return (on ? `<line x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="#d6336c" stroke-width="${0.34 * q.k}" opacity=".55" />` : '') + (selModo ? `<line data-cod="${c}" x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="transparent" stroke-width="${0.55 * q.k}" style="cursor:pointer"><title>${c} · ${nomeEtapa(atual(c))}</title></line>` : ''); }).join('')
+      const num = `<text x="${q.X((x1 + x2) / 2)}" y="${q.Y((y1 + y2) / 2)}" font-size="${0.32 * q.k}" text-anchor="middle" dominant-baseline="central" fill="#222" stroke="#fff" stroke-width="${0.07 * q.k}" paint-order="stroke" style="pointer-events:none">${p.num}</text>`;
+      return (on ? `<line x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="#d6336c" stroke-width="${0.34 * q.k}" opacity=".55" />` : '') + num + (marcando ? `<line data-cod="${c}" x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="transparent" stroke-width="${0.55 * q.k}" style="cursor:pointer"><title>${c} · ${nomeEtapa(atualV(c))}</title></line>` : ''); }).join('')
     + calc.pl.filter(p => p.pav === pav.id && tipoV === 'Laje').map(p => { const c = codigoLaje(p, sg); const on = alvo.includes(c);
-      return (on ? `<rect x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="none" stroke="#d6336c" stroke-width="8" />` : '') + (selModo ? `<rect data-cod="${c}" x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="transparent" style="cursor:pointer"><title>${c} · ${nomeEtapa(atual(c))}</title></rect>` : ''); }).join('');
+      return (on ? `<rect x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="none" stroke="#d6336c" stroke-width="8" />` : '') + (marcando ? `<rect data-cod="${c}" x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="transparent" style="cursor:pointer"><title>${c} · ${nomeEtapa(atualV(c))}</title></rect>` : ''); }).join('');
   const cargas = [...new Set(P.map(p => p.carreta ?? 0))].sort((a, b) => a - b);
   return <section className="mod acomp">
 <Divisor />
     <div className="lado">
+      {chave && <div className="card acoes marcar-sis">
+        <h3>Marcar pelo sistema</h3>
+        <p className="dica">Para as peças que já foram feitas e ninguém marcou no QR.</p>
+        <label>1. O que aconteceu com a peça
+          <select value={etapaM} onChange={e => setEtapaM(e.target.value as cloud.Etapa)}>
+            {ETAPAS.map(e => <option key={e.k} value={e.k}>{e.ic} {e.t}</option>)}
+          </select></label>
+        <p className="dica">2. Escolha o pavimento e Paredes ou Lajes em cima da planta.</p>
+        <button className={marcando ? 'on' : 'primario'} onClick={() => { setMarcando(!marcando); setMsgM(''); }}>{marcando ? '■ Parar de marcar' : '3. ▶ Começar a marcar na planta'}</button>
+        {marcando && <p className="dica"><b>Clique em cada {tipoV === 'Parede' ? 'parede' : 'laje'} na planta:</b> grava na hora e ela fica {ETAPAS.find(e => e.k === etapaM)?.cn}. Clicou errado? Clique de novo que desmarca.</p>}
+        {msgM && <p className={msgM.includes('não gravou') || msgM.startsWith('Gravou') ? 'erro' : 'dica'}><b>{msgM}</b></p>}
+        <details><summary>Marcar vários de uma vez (pelos números)</summary>
+          <label>Números das {tipoV === 'Parede' ? 'paredes' : 'lajes'} do {pav.nome} (ex.: 1-12, 15, 20)
+            <input value={numsM} onChange={e => setNumsM(e.target.value)} placeholder="1-12, 15" /></label>
+          {alvo.length > 0 && <p className="dica">{alvo.length} peça(s), em rosa na planta: {alvo.slice(0, 30).join(', ')}{alvo.length > 30 ? '…' : ''}</p>}
+          <button disabled={gravando || !alvo.length} onClick={varias}>{gravando ? 'Gravando…' : `Marcar ${alvo.length || ''} como "${nomeEtapa(etapaM)}"`}</button>
+        </details>
+      </div>}
       <div className="card acoes">
         <h3>Produção e obra (marcado pelo QR)</h3>
         {!chave && <p className="erro">A marcação sem login ainda não está ligada: falta rodar o SQL das marcações no Supabase.</p>}
@@ -2794,21 +2822,6 @@ function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atual
         <button onClick={atualizar}>Atualizar agora</button>
         <p className="dica">Atualiza sozinho a cada 30 segundos.</p>
       </div>
-      {chave && <div className="card acoes">
-        <h3>Marcar daqui (sem o QR)</h3>
-        <p className="dica">Para peças que já foram feitas e ninguém marcou no QR. Fica gravado no histórico igual ao QR, com o seu nome.</p>
-        <div className="botoes">{[...ETAPAS.map(e => [e.k, e.t] as const), ['problema', 'Problema'] as const, ['desfeita', 'Desfazer última'] as const].map(([k, t]) =>
-          <button key={k} className={etapaM === k ? 'on' : ''} onClick={() => setEtapaM(k as cloud.Etapa)}>{t}</button>)}</div>
-        <div className="botoes"><button className={selModo ? 'on' : ''} onClick={() => setSelModo(!selModo)}>{selModo ? '✔ Clicando nas peças da planta' : 'Selecionar clicando na planta'}</button>
-          {alvo.length > 0 && <button onClick={() => { setSel([]); setNumsM(''); }}>Limpar seleção</button>}</div>
-        <label>Ou digite os números ({tipoV === 'Parede' ? 'paredes' : 'lajes'} do {pav.nome}), ex.: 1-12, 15, 20
-          <input value={numsM} onChange={e => setNumsM(e.target.value)} placeholder="1-12, 15" /></label>
-        {etapaM === 'problema' && <label>Qual o problema<input value={obsM} onChange={e => setObsM(e.target.value)} /></label>}
-        {etapaM !== 'problema' && <label>Observação (opcional)<input value={obsM} onChange={e => setObsM(e.target.value)} placeholder="ex.: montada dia 09/12, marcada pelo escritório" /></label>}
-        <p><b>{alvo.length}</b> peça(s) selecionada(s){alvo.length ? ': ' + alvo.slice(0, 30).join(', ') + (alvo.length > 30 ? '…' : '') : ''}</p>
-        <button className="primario" disabled={gravando || !alvo.length || (etapaM === 'problema' && !obsM.trim())} onClick={gravar}>{gravando ? 'Gravando…' : `Marcar ${alvo.length || ''} como "${etapaM === 'desfeita' ? 'desfazer' : nomeEtapa(etapaM)}"`}</button>
-        {msgM && <p className={msgM.startsWith('Gravado') ? 'dica' : 'erro'}>{msgM}</p>}
-      </div>}
       <div className="card acoes">
         <h3>Por pavimento</h3>
         <table className="tab-acomp"><thead><tr><th></th><th>Peças</th><th>Pista</th><th>Concr.</th><th>Carreg.</th><th>Instal.</th></tr></thead><tbody>
