@@ -1134,7 +1134,7 @@ export default function App() {
         {aba === 'acompanhamento' && leitura && prod && (
           <Acompanhamento prod={prod} ativos={ativos} calc={calc} arqDe={arqDe} marcs={marcs} chave={chaveQR} logado={!!(sess && projId && cloud.nuvemConfigurada)}
             projId={projId} planta={() => plantaPortal(nome.replace(/\.dxf$/i, ''), ativos, calc, regras, aj)}
-            atualizar={() => projId && cloud.lerMarcacoes(projId).then(setMarcs)}
+            atualizar={() => projId && cloud.lerMarcacoes(projId).then(setMarcs)} quem={sess?.user.email ?? ''}
             trocar={async () => { if (projId && confirm('Trocar a chave da obra? As etiquetas impressas param de funcionar e precisam ser impressas de novo.')) setChaveQR(await cloud.chaveObra(projId, true)); }} />
         )}
         {aba === 'fundacao' && leitura && (
@@ -2750,17 +2750,38 @@ function CardPortal({ projId, planta, logado }: { projId: string | null; planta:
   </div>;
 }
 
-function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atualizar, trocar, projId, planta }: { prod: Prod; ativos: Pavimento[]; calc: Calc; arqDe: (b: Box) => Prim[]; marcs: cloud.Marcacao[]; chave: string | null; logado: boolean; atualizar: () => void; trocar: () => void; projId: string | null; planta: () => ReturnType<typeof plantaPortal> }) {
+function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atualizar, trocar, projId, planta, quem }: { prod: Prod; ativos: Pavimento[]; calc: Calc; arqDe: (b: Box) => Prim[]; marcs: cloud.Marcacao[]; chave: string | null; logado: boolean; atualizar: () => void; trocar: () => void; projId: string | null; planta: () => ReturnType<typeof plantaPortal>; quem: string }) {
   const [pavV, setPavV] = useState(ativos[0]?.id ?? ''); const [tipoV, setTipoV] = useState<'Parede' | 'Laje'>('Parede');
   const sit = cloud.situacoes(marcs), atual = (c: string) => sit.get(c)?.atual?.etapa ?? null, fez = (c: string, e: cloud.Etapa) => !!sit.get(c)?.etapas.some(x => x.etapa === e);
+  // marcar daqui (sem o QR): escolhe a etapa, clica nas peças na planta ou digita os números, e grava tudo de uma vez
+  const [selModo, setSelModo] = useState(false); const [sel, setSel] = useState<string[]>([]); const [etapaM, setEtapaM] = useState<cloud.Etapa>('montada');
+  const [numsM, setNumsM] = useState(''); const [obsM, setObsM] = useState(''); const [msgM, setMsgM] = useState(''); const [gravando, setGravando] = useState(false);
   const P = prod.pecas, tot = P.length;
   const conta = (e: cloud.Etapa, l = P) => l.filter(p => fez(p.codigo, e)).length;
   const probs = P.filter(p => atual(p.codigo) === 'problema');
   if (!logado) return <section className="mod acomp"><div className="lado"><section className="card"><p>Para acompanhar a produção e a obra, entre com o seu e-mail e abra o projeto salvo na nuvem.</p></section><CardPortal projId={projId} planta={planta} logado={false} /></div></section>;
   const pav = ativos.find(p => p.id === pavV) || ativos[0], q = quadroDe(pav), sg = prod.sg;
+  const pecasV = tipoV === 'Parede' ? calc.ps.filter(p => p.pav === pav.id).map(p => ({ cod: codigoParede(p, sg), num: p.num })) : calc.pl.filter(p => p.pav === pav.id).map(p => ({ cod: codigoLaje(p, sg), num: p.num }));
+  const porNumeros = (t: string) => { const ns = new Set<number>(); for (const pt of t.split(/[,;\s]+/).filter(Boolean)) { const m = pt.match(/^(\d+)(?:-(\d+))?$/); if (!m) continue; const a = +m[1], b = m[2] ? +m[2] : a; for (let n = Math.min(a, b); n <= Math.max(a, b); n++) ns.add(n); } return pecasV.filter(x => ns.has(x.num)).map(x => x.cod); };
+  const alvo = [...new Set([...sel, ...porNumeros(numsM)])];
+  const gravar = async () => {
+    if (!projId || !chave || !alvo.length) return;
+    const nomeE = etapaM === 'desfeita' ? 'desfazer a última marcação' : nomeEtapa(etapaM);
+    if (!confirm(`Marcar ${alvo.length} peça(s) como "${nomeE}"?\n\n${alvo.join(', ')}`)) return;
+    setGravando(true); setMsgM(''); const falhas: string[] = [];
+    for (const c of alvo) { try { await cloud.marcarPeca(projId, chave, c, etapaM, obsM.trim() || null, (quem || 'escritório') + ' (pelo sistema)'); } catch (e) { falhas.push(`${c}: ${(e as Error).message}`); } }
+    setGravando(false); setMsgM(falhas.length ? `Gravou ${alvo.length - falhas.length} de ${alvo.length}. Não gravou: ${falhas.join(' · ')}` : `Gravado: ${alvo.length} peça(s) — ${nomeE}.`);
+    if (!falhas.length) { setSel([]); setNumsM(''); setObsM(''); }
+    atualizar();
+  };
+  const clicouPeca = (e: { target: EventTarget }) => { if (!selModo) return; const c = (e.target as Element).closest?.('[data-cod]')?.getAttribute('data-cod'); if (c) setSel(s => s.includes(c) ? s.filter(x => x !== c) : [...s, c]); };
   const desenho = arqSvg(q, arqDe(pav.box)) + (tipoV === 'Parede'
     ? calc.ps.filter(p => p.pav === pav.id).map(p => { const c = corEtapa(atual(codigoParede(p, sg))); const [x1, y1, x2, y2] = p.o === 'H' ? [p.a, p.c, p.a + p.larg, p.c] : [p.c, p.a, p.c, p.a + p.larg]; return `<line x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="${c}" stroke-width="${0.16 * q.k}" opacity=".9"><title>${codigoParede(p, sg)} · ${nomeEtapa(atual(codigoParede(p, sg)))}</title></line>`; }).join('')
     : calc.pl.filter(p => p.pav === pav.id).map(p => { const c = corEtapa(atual(codigoLaje(p, sg))); return `<rect x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="${c}" fill-opacity=".45" stroke="${c}" stroke-width="3"><title>${codigoLaje(p, sg)} · ${nomeEtapa(atual(codigoLaje(p, sg)))}</title></rect><text x="${q.X((p.x0 + p.x1) / 2)}" y="${q.Y((p.y0 + p.y1) / 2)}" font-size="${0.18 * q.k}" text-anchor="middle">L${p.num}</text>`; }).join(''));
+  const realce = calc.ps.filter(p => p.pav === pav.id && tipoV === 'Parede').map(p => { const c = codigoParede(p, sg); const [x1, y1, x2, y2] = p.o === 'H' ? [p.a, p.c, p.a + p.larg, p.c] : [p.c, p.a, p.c, p.a + p.larg]; const on = alvo.includes(c);
+      return (on ? `<line x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="#d6336c" stroke-width="${0.34 * q.k}" opacity=".55" />` : '') + (selModo ? `<line data-cod="${c}" x1="${q.X(x1)}" y1="${q.Y(y1)}" x2="${q.X(x2)}" y2="${q.Y(y2)}" stroke="transparent" stroke-width="${0.55 * q.k}" style="cursor:pointer"><title>${c} · ${nomeEtapa(atual(c))}</title></line>` : ''); }).join('')
+    + calc.pl.filter(p => p.pav === pav.id && tipoV === 'Laje').map(p => { const c = codigoLaje(p, sg); const on = alvo.includes(c);
+      return (on ? `<rect x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="none" stroke="#d6336c" stroke-width="8" />` : '') + (selModo ? `<rect data-cod="${c}" x="${q.X(p.x0)}" y="${q.Y(p.y1)}" width="${(p.x1 - p.x0) * q.k}" height="${(p.y1 - p.y0) * q.k}" fill="transparent" style="cursor:pointer"><title>${c} · ${nomeEtapa(atual(c))}</title></rect>` : ''); }).join('');
   const cargas = [...new Set(P.map(p => p.carreta ?? 0))].sort((a, b) => a - b);
   return <section className="mod acomp">
 <Divisor />
@@ -2773,6 +2794,21 @@ function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atual
         <button onClick={atualizar}>Atualizar agora</button>
         <p className="dica">Atualiza sozinho a cada 30 segundos.</p>
       </div>
+      {chave && <div className="card acoes">
+        <h3>Marcar daqui (sem o QR)</h3>
+        <p className="dica">Para peças que já foram feitas e ninguém marcou no QR. Fica gravado no histórico igual ao QR, com o seu nome.</p>
+        <div className="botoes">{[...ETAPAS.map(e => [e.k, e.t] as const), ['problema', 'Problema'] as const, ['desfeita', 'Desfazer última'] as const].map(([k, t]) =>
+          <button key={k} className={etapaM === k ? 'on' : ''} onClick={() => setEtapaM(k as cloud.Etapa)}>{t}</button>)}</div>
+        <div className="botoes"><button className={selModo ? 'on' : ''} onClick={() => setSelModo(!selModo)}>{selModo ? '✔ Clicando nas peças da planta' : 'Selecionar clicando na planta'}</button>
+          {alvo.length > 0 && <button onClick={() => { setSel([]); setNumsM(''); }}>Limpar seleção</button>}</div>
+        <label>Ou digite os números ({tipoV === 'Parede' ? 'paredes' : 'lajes'} do {pav.nome}), ex.: 1-12, 15, 20
+          <input value={numsM} onChange={e => setNumsM(e.target.value)} placeholder="1-12, 15" /></label>
+        {etapaM === 'problema' && <label>Qual o problema<input value={obsM} onChange={e => setObsM(e.target.value)} /></label>}
+        {etapaM !== 'problema' && <label>Observação (opcional)<input value={obsM} onChange={e => setObsM(e.target.value)} placeholder="ex.: montada dia 09/12, marcada pelo escritório" /></label>}
+        <p><b>{alvo.length}</b> peça(s) selecionada(s){alvo.length ? ': ' + alvo.slice(0, 30).join(', ') + (alvo.length > 30 ? '…' : '') : ''}</p>
+        <button className="primario" disabled={gravando || !alvo.length || (etapaM === 'problema' && !obsM.trim())} onClick={gravar}>{gravando ? 'Gravando…' : `Marcar ${alvo.length || ''} como "${etapaM === 'desfeita' ? 'desfazer' : nomeEtapa(etapaM)}"`}</button>
+        {msgM && <p className={msgM.startsWith('Gravado') ? 'dica' : 'erro'}>{msgM}</p>}
+      </div>}
       <div className="card acoes">
         <h3>Por pavimento</h3>
         <table className="tab-acomp"><thead><tr><th></th><th>Peças</th><th>Pista</th><th>Concr.</th><th>Carreg.</th><th>Instal.</th></tr></thead><tbody>
@@ -2798,7 +2834,7 @@ function Acompanhamento({ prod, ativos, calc, arqDe, marcs, chave, logado, atual
     <div className="planta">
       <div className="botoes">{ativos.map(pv => <button key={pv.id} className={pav.id === pv.id ? 'on' : ''} onClick={() => setPavV(pv.id)}>{pv.nome}</button>)}
         <button className={tipoV === 'Parede' ? 'on' : ''} onClick={() => setTipoV('Parede')}>Paredes</button><button className={tipoV === 'Laje' ? 'on' : ''} onClick={() => setTipoV('Laje')}>Lajes</button></div>
-      <ZoomSvg key={pav.id + tipoV} vb={q.vb} metro={q.k}><g dangerouslySetInnerHTML={{ __html: desenho }} /></ZoomSvg>
+      <ZoomSvg key={pav.id + tipoV} vb={q.vb} metro={q.k}><g onClick={clicouPeca} dangerouslySetInnerHTML={{ __html: desenho + realce }} /></ZoomSvg>
       <p className="dica">{[...ETAPAS.map(e => `${e.t}: ${e.cn}`), 'problema: vermelho', 'sem marcação: cinza'].join(' · ')} · passe o mouse na peça para ver o código.</p>
     </div>
   </section>;
