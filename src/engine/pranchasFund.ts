@@ -319,14 +319,14 @@ export function folhaCanaletaPlanta(I: InfoProj, c: Canaleta, blocos: { x: numbe
     if (s.o === 'H') { const y = Y(s.c + h) - off; d.L(X(s.a), y, X(s.b), y, 0.15); tick(d, X(s.a), y); tick(d, X(s.b), y); d.L(X(s.a), y - 0.8, X(s.a), Y(s.c + h), 0.1); d.L(X(s.b), y - 0.8, X(s.b), Y(s.c + h), 0.1); d.T((X(s.a) + X(s.b)) / 2, y - 0.8, cm(s.b - s.a), fs, { a: 'middle', b: true }); }
     else { const x = X(s.c - h) - off; d.L(x, Y(s.a), x, Y(s.b), 0.15); tick(d, x, Y(s.a)); tick(d, x, Y(s.b)); d.L(x + 0.8, Y(s.a), X(s.c - h), Y(s.a), 0.1); d.L(x + 0.8, Y(s.b), X(s.c - h), Y(s.b), 0.1); d.T(x - 0.8, (Y(s.a) + Y(s.b)) / 2, cm(s.b - s.a), fs, { a: 'middle', b: true, rot: 90 }); }
   }
-  // vãos sem canaleta (portas) na mesma linha: cota em cinza
+  // vãos sem canaleta (vão livre, sem parede) na mesma linha: cota em cinza
   const linhas = new Map<string, typeof c.segs>();
   for (const s of c.segs) { const kk = s.o + Math.round(s.c * 100); linhas.set(kk, [...(linhas.get(kk) ?? []), s]); }
   for (const ss of linhas.values()) {
     ss.sort((p, q) => p.a - q.a);
     for (let i = 0; i + 1 < ss.length; i++) { const a = ss[i].b, b = ss[i + 1].a, s = ss[i]; if (b - a < 0.05 || b - a > 1.3) continue;   // só vão de porta, na mesma linha de cota do trecho
-      if (s.o === 'H') { const y = Y(s.c + h) - off; d.L(X(a), y, X(b), y, 0.15, CZ); tick(d, X(a), y); tick(d, X(b), y); d.T((X(a) + X(b)) / 2, y - 0.8, `porta ${cm(b - a)}`, 2.2, { a: 'middle', c: CZ }); }
-      else { const x = X(s.c - h) - off; d.L(x, Y(a), x, Y(b), 0.15, CZ); tick(d, x, Y(a)); tick(d, x, Y(b)); d.T(x - 0.8, (Y(a) + Y(b)) / 2, `porta ${cm(b - a)}`, 2.2, { a: 'middle', c: CZ, rot: 90 }); }
+      if (s.o === 'H') { const y = Y(s.c + h) - off; d.L(X(a), y, X(b), y, 0.15, CZ); tick(d, X(a), y); tick(d, X(b), y); d.T((X(a) + X(b)) / 2, y - 0.8, `vão ${cm(b - a)}`, 2.2, { a: 'middle', c: CZ }); }
+      else { const x = X(s.c - h) - off; d.L(x, Y(a), x, Y(b), 0.15, CZ); tick(d, x, Y(a)); tick(d, x, Y(b)); d.T(x - 0.8, (Y(a) + Y(b)) / 2, `vão ${cm(b - a)}`, 2.2, { a: 'middle', c: CZ, rot: 90 }); }
     }
   }
   // cotas de locação: eixo de cada linha de canaleta, acumulado a partir da primeira (em cima e à esquerda)
@@ -340,7 +340,7 @@ export function folhaCanaletaPlanta(I: InfoProj, c: Canaleta, blocos: { x: numbe
   d.T(24, 30, 'FUND-07 — PLANTA DA BASE DE CANALETA (COTADA)', 9, { b: true });
   d.T(24, 40, `Canaleta 14 × 19 × 39 · ${c.pecas.length} peças (${c.pecas.filter(p => p.cortada).length} cortadas, em cinza escuro) · ${br(c.L, 1)} m corridos · escala 1:${best.e}`, 4.4);
   d.T(24, 48, 'Medidas em cm. Cota preta = comprimento de cada trecho de canaleta, de face a face (nos cantos vai até a face de fora da outra canaleta).', 4);
-  d.T(24, 55, 'Cota cinza "porta" = vão sem canaleta. Em cima e à esquerda: posição do eixo de cada linha de canaleta, acumulada. Tracejado: blocos 50 × 50.', 4);
+  d.T(24, 55, 'Cota cinza "vão" = vão livre sem canaleta. A canaleta passa corrida embaixo das portas. Em cima e à esquerda: posição do eixo de cada linha de canaleta, acumulada. Tracejado: blocos 50 × 50.', 4);
   d.T(24, 62, 'Nos encontros a fiada horizontal passa direto e a vertical para na face dela. Detalhe, corte e quantitativo: ver a folha seguinte.', 4);
   carimbo(d, I, 'FUNDAÇÃO — PLANTA COTADA DA BASE DE CANALETA', `1:${best.e}`, folha);
   return d.F;
@@ -381,8 +381,8 @@ export function folhaCanaleta(I: InfoProj, c: Canaleta, arq: XY[][], blocos: { x
   // ---- quadro
   const lin = [['Canaleta 14 × 19 × 39', 'un', String(c.un)], ['Comprimento corrido', 'm', br(c.L, 1)], ['Concreto de enchimento C25', 'm³', br(c.concreto, 2)], [`Treliça ${c.trelica.tipo} (peças de 12 m)`, 'm', `${br(c.trelica.m, 0)} (${c.trelica.pecas} pç)`], [`Peso da treliça ${c.trelica.tipo}`, 'kg', br(c.trelica.kg, 0)]];
   tabela(d, 270, 196, 'QUANTITATIVO DA BASE DE CANALETA', lin, ['ITEM', 'UN', 'QUANT.'], [62, 14, 22]);
-  const notas = ['1. Medidas em centímetros. A canaleta corre embaixo de todas as paredes do térreo e NÃO passa no vão das portas (a boneca de baixo',
-    '    é retirada): para dos dois lados, só embaixo da parede. Nem nos vãos sem parede (frente da garagem). Nos encontros a fiada horizontal passa.',
+  const notas = ['1. Medidas em centímetros. A canaleta corre embaixo de todas as paredes do térreo e PASSA CORRIDA EMBAIXO DAS PORTAS',
+    '    (a soleira apoia nela). Só não passa nos vãos sem parede (ex.: frente da garagem). Nos encontros a fiada horizontal passa.',
     '2. Assentar sobre os blocos de fundação já concretados, nivelada, com argamassa 1 cm. Entre blocos apoia no terreno compactado.',
     `3. Armar com treliça ${c.trelica.tipo} corrida, deitada no fundo sobre pastilhas de 2,5 cm; emendas com traspasse de 20 cm e nos cantos as treliças se cruzam. Concretar a canaleta por inteiro (vibrar).`,
     '4. Os painéis assentam em cima da canaleta com argamassa; as esperas do bloco atravessam a canaleta (furar o fundo no lugar delas).',

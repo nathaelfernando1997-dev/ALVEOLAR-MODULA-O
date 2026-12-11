@@ -1,6 +1,6 @@
 // Base de canaleta 14 × 19 × 39 embaixo de todas as paredes do térreo: assentada em cima dos blocos de fundação;
 // por dentro vai uma treliça corrida (TG8) e é concretada (vira uma viga corrida); os painéis assentam em cima dela.
-// Não passa no vão das portas (as bonecas de baixo são retiradas): para dos dois lados, embaixo da parede; nem nos vãos inteiros (sem parede).
+// Passa corrida embaixo das portas também; só não passa nos vãos inteiros (sem parede, ex.: frente da garagem).
 import type { Trecho, Painel } from './model.ts';
 import { TG_KG } from './armacao.ts';
 
@@ -14,10 +14,9 @@ export function canaletaBase(ts: Trecho[], ps: Painel[] = [], perdas = 0.05, tg 
   for (const t of ts) {
     // tira os vãos inteiros (não tem parede ali)
     let partes: [number, number][] = [[t.s, t.e]];
-    // portas: o vão da porta fica livre (a canaleta para nos dois lados, só embaixo da parede)
-    // (recorte de porta do painel, que sai do pé: a boneca de baixo é retirada; as bonecas laterais ficam apoiadas)
-    const livres = [...t.vaos.filter(v => v.inteiro).map(v => ({ a: v.a, b: v.b })),
-      ...ps.filter(P => P.trecho === t.id && !P.z0).flatMap(P => P.recortes.filter(r => r.base <= 0.15 + 1e-6).map(r => ({ a: Math.min(P.a, P.b) + r.dl, b: Math.min(P.a, P.b) + r.dl + r.w })))];
+    // portas (inclusive porta-janela até o teto, que tem esquadria): a canaleta PASSA corrida embaixo;
+    // só para no vão livre sem esquadria (sem parede, ex.: frente da garagem)
+    const livres = t.vaos.filter(v => v.inteiro && !v.tag).map(v => ({ a: v.a, b: v.b }));
     for (const v of livres) { partes = partes.flatMap(([a, b]) => v.b <= a || v.a >= b ? [[a, b]] : [...(v.a > a ? [[a, v.a]] : []), ...(v.b < b ? [[v.b, b]] : [])] as [number, number][]); }
     for (let [a, b] of partes) {
       if (b - a < 0.05) continue;
