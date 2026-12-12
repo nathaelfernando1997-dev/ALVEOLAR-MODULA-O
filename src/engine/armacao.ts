@@ -132,7 +132,7 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
   }
   const ai = apoiosInt.filter(x => x > 0.3 && x < Lc - 0.3).sort((x, y) => x - y);
   // parede de cima em cima de um apoio do meio: o peso desce direto no apoio, não carrega a laje
-  const Tp = T.filter(t => !t.borda && (t.vert || !ai.some(x => Math.abs(t.pos - x) <= 0.15)));   // treliça de borda não é parede de cima
+  const Tp = T.filter(t => !t.borda && (t.vert || !ai.some(x => Math.abs(t.pos - x) <= 0.30)));   // treliça de borda não é parede de cima
   const atravessa = Tp.some(t => !t.vert);
   const novo: Barra[] = [], sob: number[] = [];
   for (const b of a.bars) {
