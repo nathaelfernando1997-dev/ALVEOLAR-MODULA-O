@@ -434,7 +434,8 @@ export interface Ajustes {
   lajeApoioLado?: Record<string, Partial<Record<'o' | 'l' | 's' | 'n', number>>>;   // apoio da laje em cima da parede (m) por ambiente e lado, digitado no sistema
   lajeInteira?: string[];
   lajeEmendas?: Record<string, number[]>;   // emendas dos painéis de laje por ambiente (posição do meio da emenda, na largura), para alinhar com a fileira vizinha                  // ambientes com um painel só na largura, mesmo acima da largura máxima (fabricar por exceção)
-  lajeJuntar?: { pav: string; o: 'H' | 'V'; c: number; a: number; b: number }[];   // trecho de parede que não divide a laje (a laje passa por cima e junta os ambientes)
+  lajeJuntar?: { pav: string; o: 'H' | 'V'; c: number; a: number; b: number; apoio?: boolean }[];   // apoio: a laje continua apoiada nessa viga/parede (laje contínua)
+  //   // trecho de parede que não divide a laje (a laje passa por cima e junta os ambientes)
   laje16?: string[];                       // (antigo) ambientes com laje de 16 cm
   lajeEspPav?: Record<string, number>;     // espessura da laje de um pavimento inteiro (m), quando o ambiente não tem a dele
   arm?: { liberado?: boolean; trelBorda16?: boolean; pavs?: string[]; revisao?: string };   // detalhamento da armação: folhas liberadas, treliça nas laterais das lajes de 16 cm, pavimentos

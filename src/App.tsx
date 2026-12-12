@@ -658,7 +658,7 @@ export default function App() {
       const { detalhar } = await import('./engine/pranchasArm.ts'), { paginaParaSvg } = await import('./engine/folhaDoc.ts');
       const E = { obra: projNome || nome.replace(/\.(dxf|dwg|pdf|json)$/i, ''), resp: 'Eng. Nathael Fernando Miranda dos Santos · CREA 1020724730D-GO', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })),
         ps: laje ? [] : [peca as Painel], pl: laje ? [peca as PainelLaje] : [], vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
-        espLaje: (q: PainelLaje) => espDaLaje(aj)(q) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), travamento: travamentoParede(calc.ps), codP: (q: Painel) => codigoParede(q, sg), codL: (q: PainelLaje) => codigoLaje(q, sg),
+        espLaje: (q: PainelLaje) => espDaLaje(aj)(q) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), travamento: travamentoParede(calc.ps), codP: (q: Painel) => codigoParede(q, sg), codL: (q: PainelLaje) => codigoLaje(q, sg),
         liberado: aj.arm?.liberado ?? true, trelBorda16: aj.arm?.trelBorda16 ?? true, revisao: aj.arm?.revisao };
       const d = detalhar(E, laje), pgs = d.paginas.length > 3 ? d.paginas.slice(1, 3) : [d.paginas[1] ?? d.paginas[0]];   // as 2 folhas do tipo: jogo inferior e superior
       return { svg: pgs.map(paginaParaSvg).join(''), resumo: `Folha do tipo desta peça · aço ${br(d.kg, 1)} kg${d.avisos.length ? ' · ' + d.avisos.join(' · ') : ''}` };
@@ -1013,8 +1013,10 @@ export default function App() {
                   {(aj.lajeJuntar || []).some(j => j.pav === pavAtual.id) && <div className="card acoes">
                     <h3>Ambientes juntados na laje</h3>
                     <p className="dica">A laje passa por cima destas paredes (os ambientes viram um só na laje). A parede continua sendo fabricada.</p>
-                    {(aj.lajeJuntar || []).filter(j => j.pav === pavAtual.id).map((j, i) => <div key={i} className="corte-item">parede {j.o === 'H' ? 'horizontal' : 'vertical'} · {br(j.b - j.a)} m
+                    {(aj.lajeJuntar || []).filter(j => j.pav === pavAtual.id).map((j, i) => <div key={i} className="corte-item">parede {j.o === 'H' ? 'horizontal' : 'vertical'} · {br(j.b - j.a)} m{j.apoio ? ' · laje contínua (apoia)' : ' · sem apoio'}
+                      <button title="Laje contínua: a laje passa por cima e continua apoiada nessa viga/parede" onClick={() => setAj({ ...aj, lajeJuntar: (aj.lajeJuntar || []).map(x => x === j ? { ...x, apoio: !x.apoio } : x) })}>{j.apoio ? 'tirar o apoio' : 'manter o apoio'}</button>
                       <button onClick={() => setAj({ ...aj, lajeJuntar: (aj.lajeJuntar || []).filter(x => x !== j) })}>separar</button></div>)}
+                    {(aj.lajeJuntar || []).some(j => j.pav === pavAtual.id && !j.apoio) && <button onClick={() => setAj({ ...aj, lajeJuntar: (aj.lajeJuntar || []).map(x => x.pav === pavAtual.id ? { ...x, apoio: true } : x) })}>Manter o apoio em todas deste pavimento (laje contínua)</button>}
                     {(aj.lajeJuntar || []).some(j => j.pav === pavAtual.id) && <button onClick={() => {
                       // a mesma parede (mesmo alinhamento) em todo o pavimento: junta todos os pares de ambientes separados por ela
                       const meus = (aj.lajeJuntar || []).filter(j => j.pav === pavAtual.id), novos: NonNullable<Ajustes['lajeJuntar']> = [];
@@ -1027,7 +1029,7 @@ export default function App() {
                         if (!enc) continue;
                         const a = j.o === 'V' ? Math.max(A.y0, B.y0) : Math.max(A.x0, B.x0), b = j.o === 'V' ? Math.min(A.y1, B.y1) : Math.min(A.x1, B.x1);
                         if (b - a < 0.3) continue;
-                        const x = { pav: pavAtual.id, o: j.o, c: j.c, a, b };
+                        const x = { pav: pavAtual.id, o: j.o, c: j.c, a, b, ...(j.apoio ? { apoio: true } : {}) };
                         if (!ja(aj.lajeJuntar || [], x) && !ja(novos, x)) novos.push(x);
                       }
                       if (novos.length) setAj(juntarLajes(aj, calc.lajes, novos));
@@ -1046,7 +1048,7 @@ export default function App() {
                           const t = calc.ts.filter(t => t.pav === p2.id && t.o === j.o && Math.abs(t.c - c) < 0.15 && Math.min(t.e, b) - Math.max(t.s, a) > 0.5 * (b - a))
                             .sort((p, q) => Math.abs(p.c - c) - Math.abs(q.c - c))[0];
                           if (!t) continue;
-                          const x = { pav: p2.id, o: j.o, c: t.c, a, b };
+                          const x = { pav: p2.id, o: j.o, c: t.c, a, b, ...(j.apoio ? { apoio: true } : {}) };
                           if (!ja(aj.lajeJuntar || [], x) && !ja(novos, x)) novos.push(x);
                         }
                       }
@@ -1661,6 +1663,13 @@ const espDoAmb = (aj: Ajustes) => (amb: string) => aj.lajeEspAmb?.[amb] ?? ((aj.
 // painel de laje: chave estável pelo ambiente e pelo canto (a numeração muda); espessura do painel vale mais que a do ambiente
 const chaveLaje = (p: { amb: string; x0?: number; y0?: number }) => `${p.amb}@${(p.x0 ?? 0).toFixed(1)},${(p.y0 ?? 0).toFixed(1)}`;
 // balanço da laje em cada ponta do vão (beiral): do começo do painel até a primeira parede que apoia, e da última parede até o fim
+// apoios no meio do painel: junções marcadas "mantendo o apoio" (a laje passa por cima e continua apoiada) — distância a partir da ponta
+const apoiosLaje = (aj: Ajustes) => (p: PainelLaje): number[] => {
+  const o = p.sentido === 'V' ? 'H' : 'V', [s0, s1] = p.sentido === 'V' ? [Math.min(p.y0, p.y1), Math.max(p.y0, p.y1)] : [Math.min(p.x0, p.x1), Math.max(p.x0, p.x1)];
+  const [t0, t1] = p.sentido === 'V' ? [Math.min(p.x0, p.x1), Math.max(p.x0, p.x1)] : [Math.min(p.y0, p.y1), Math.max(p.y0, p.y1)];
+  const cs = (aj.lajeJuntar || []).filter(j => j.apoio && j.pav === p.pav && j.o === o && j.c > s0 + 0.3 && j.c < s1 - 0.3 && Math.min(j.b, t1) - Math.max(j.a, t0) >= 0.5 * (t1 - t0)).map(j => Math.round((j.c - s0) * 1000) / 1000);
+  return [...new Set(cs)].sort((x, y) => x - y);
+};
 const balancoLaje = (ps: Painel[]) => (p: PainelLaje): [number, number] => {
   const o = p.sentido === 'V' ? 'H' : 'V', [s0, s1] = p.sentido === 'V' ? [Math.min(p.y0, p.y1), Math.max(p.y0, p.y1)] : [Math.min(p.x0, p.x1), Math.max(p.x0, p.x1)];
   const [t0, t1] = p.sentido === 'V' ? [Math.min(p.x0, p.x1), Math.max(p.x0, p.x1)] : [Math.min(p.y0, p.y1), Math.max(p.y0, p.y1)];
@@ -2139,6 +2148,7 @@ function AcoesLaje({ amb, lajeSel, calc, aj, setAj, pav, espPadrao, regras }: { 
         const seg = (l: 'o' | 'l' | 's' | 'n') => l === 'o' || l === 'l' ? { pav: pav.id, o: 'V' as const, c: l === 'o' ? amb.x0 : amb.x1, a: amb.y0, b: amb.y1 } : { pav: pav.id, o: 'H' as const, c: l === 's' ? amb.y0 : amb.y1, a: amb.x0, b: amb.x1 };
         return lados.length ? <>
           {lados.map(([l, t]) => <button key={l} onClick={() => setAj(juntarLajes(aj, calc.lajes, [seg(l)]))}>Juntar com o ambiente {t} (laje passa por cima da parede)</button>)}
+          {lados.map(([l, t]) => <button key={'a' + l} onClick={() => setAj(juntarLajes(aj, calc.lajes, [{ ...seg(l), apoio: true }]))}>Juntar com o ambiente {t} mantendo o apoio (laje contínua sobre a viga/parede)</button>)}
         </> : null;
       })()}
       {amb.apoioLado && amb.sentido && (() => {
@@ -2302,7 +2312,7 @@ function CardArmacao({ ativos, calc, regras, aj, setAj, nome }: { ativos: Pavime
       const sg = siglas(ativos);
       const E = { obra, resp: 'Eng. Nathael Fernando Miranda dos Santos · CREA 1020724730D-GO', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })),
         ps: calc.ps.filter(p => pavs.includes(p.pav)), pl: calc.pl.filter(p => pavs.includes(p.pav)), vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
-        espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado, trelBorda16, revisao };
+        espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado, trelBorda16, revisao };
       const arq = titulo + (nomesPav.length < ativos.length ? ' - ' + nomesPav.join(' ') : '');
       if (o2 === 'paredes' || o2 === 'lajes') {
         const d = detalhar(E, o2 === 'lajes');

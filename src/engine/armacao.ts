@@ -15,7 +15,7 @@ export interface Vao { x0: number; x1: number; y0: number; y1: number; porta: bo
 export interface Trel { n: number; vert: boolean; pos: number; i0: number; i1: number; tipo: string; borda?: boolean }
 // reforço da laje embaixo de parede do pavimento de cima (sem parede embaixo): faixa maciça (sem isopor) + ferro extra embaixo
 export interface Reforco { modo: 'longo' | 'atravessa'; pos: number; i0: number; i1: number; faixa: number; n: number; bit: number; porNerv: boolean; q: number; Md: number; Vd: number; ok: boolean; macico: boolean; txt: string }
-export interface PecaArm { L: number; Hx: (x: number) => number; ab: Vao[]; slots: [number, number][]; zon: [number, number][]; bars: Barra[]; sobParede: number[]; T: Trel[]; esp: number; ref?: Reforco[]; bitPos?: number; bal?: [number, number] }   // bitPos: positivo (L1 e L4) escolhido pela verificação
+export interface PecaArm { L: number; Hx: (x: number) => number; ab: Vao[]; slots: [number, number][]; zon: [number, number][]; bars: Barra[]; sobParede: number[]; T: Trel[]; esp: number; ref?: Reforco[]; bitPos?: number; bal?: [number, number]; apoiosInt?: number[]; AsTrelSup?: number; AsTrelInf?: number }   // bitPos: positivo (L1 e L4) escolhido pela verificação
 export interface VigaTrel { id: string; pav: string; o: 'H' | 'V'; c: number; a: number; b: number; n?: number }
 
 export const COB = 0.025, PASSO_H = 0.25, PASSO_T = 0.30, ESTR = 0.20, PIL = 0.12, NEG_FRAC = 0.25, FAIXA_PAREDE = 0.20;
@@ -115,7 +115,10 @@ export function trelicasDoPainel(p: PainelLaje, vigas: VigaTrel[], tipo: string)
   return out.filter(q => !coberta(q));
 }
 
-export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0): PecaArm {
+// treliça: ferro de cima (banzo superior) e os 2 de baixo (banzo inferior), cm² — trabalham como vigota junto com a laje
+const TG_SUP: Record<string, number> = { TG8: 0.312, TG12: 0.503, TG16: 0.503, TG20: 0.503 }, TG_INF = 2 * 0.139;
+// apoiosInt: posições (m, a partir da ponta) dos apoios no meio do painel — laje contínua que passa por cima de viga/parede
+export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0, apoiosInt: number[] = []): PecaArm {
   const W = p.larg, Lc = p.comp, ab: Vao[] = [], d = p.dente;
   if (d) {
     const [u0, u1, v0, v1] = p.sentido === 'H' ? [d.x0 - p.x0, d.x1 - p.x0, d.y0 - p.y0, d.y1 - p.y0] : [d.y0 - p.y0, d.y1 - p.y0, d.x0 - p.x0, d.x1 - p.x0];
@@ -127,7 +130,9 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
     const xc = (a.zon[zi][0] + a.zon[zi][1]) / 2;
     if (!T.some(t => t.vert && Math.abs(t.pos - xc) < 0.10)) T.push({ n: 900 + zi, vert: true, pos: xc, i0: 0, i1: Lc, tipo: tgDaEsp(esp), borda: true });
   }
-  const Tp = T.filter(t => !t.borda);   // treliça de borda não é parede de cima
+  const ai = apoiosInt.filter(x => x > 0.3 && x < Lc - 0.3).sort((x, y) => x - y);
+  // parede de cima em cima de um apoio do meio: o peso desce direto no apoio, não carrega a laje
+  const Tp = T.filter(t => !t.borda && (t.vert || !ai.some(x => Math.abs(t.pos - x) <= 0.15)));   // treliça de borda não é parede de cima
   const atravessa = Tp.some(t => !t.vert);
   const novo: Barra[] = [], sob: number[] = [];
   for (const b of a.bars) {
@@ -138,6 +143,14 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
     if (b.y1 - b.y0 <= 2 * c + 0.15) { novo.push(b); continue; }
     novo.push({ f: 'VS1', x0: x, y0: b.y0, x1: x, y1: b.y0 + c }, { f: 'VS1', x0: x, y0: b.y1 - c, x1: x, y1: b.y1 }, { f: 'VS3', x0: x, y0: b.y0, x1: x, y1: b.y1 });
   }
+  // negativo em cima de cada apoio do meio: ø8 em cada nervura, 1/4 do maior vão vizinho para cada lado
+  if (ai.length) {
+    const xs = [...new Set(a.bars.filter(b => (b.f === 'VS1' || b.f === 'VS3') && !b.borda).map(b => Math.round(b.x0 * 1000) / 1000))];
+    const pts = [0, ...ai, Lc];
+    ai.forEach((y, k) => { const c = NEG_FRAC * Math.max(y - pts[k], pts[k + 2] - y), y0 = Math.max(COB, y - c), y1 = Math.min(Lc - COB, y + c);
+      for (const x of xs) novo.push({ f: 'VS1', x0: x, y0, x1: x, y1 }); });
+  }
+  const nTrel = T.filter(t => t.vert && t.i1 - t.i0 >= 0.8 * Lc).length;
   const g = esp - 0.05;   // perna do gancho do positivo: sobe até a capa de cima
   const ref = carga > 0 ? reforcos(Tp, Lc, W, esp, carga, a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => b.x0)) : [];
   for (const rf of ref) {   // ferro de reforço embaixo, de apoio a apoio, com gancho como o positivo
@@ -148,7 +161,7 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
     for (const x of xs) novo.push({ f, x0: x + 0.012, y0: COB, x1: x + 0.012, y1: Lc - COB });
   }
   const bars = novo.filter(b => b.f !== 'L6').map(b => ['VI', 'RI1', 'RI2'].includes(b.f) ? { ...b, c: Math.hypot(b.x1 - b.x0, b.y1 - b.y0) + 2 * g } : b);
-  return { ...a, bars, sobParede: sob, T, esp, ref };
+  return { ...a, bars, sobParede: sob, T, esp, ref, apoiosInt: ai, AsTrelSup: nTrel * (TG_SUP[tgDaEsp(esp)] ?? 0.503), AsTrelInf: nTrel * TG_INF };
 }
 
 // ---------- reforço embaixo das paredes de cima ----------
@@ -211,7 +224,48 @@ function secao(esp = 14, b = 15, cap = 2.5, bw = 3) {
 export const pp = (esp = 0.14, il = 0.12, ia = 0.09, ie = 0.03) => (esp - il / (il + ie) * ia) * 25;   // kN/m² descontando o isopor
 export const lb = (phi: number, aco = 50) => phi / 4 * ((aco === 50 ? fyd50 : fyd60) * 10) / (fbd * 10);   // mm
 // bal: balanço em cada ponta (laje que passa da parede, ex.: beiral) — L é o comprimento do painel; o vão é entre as paredes
-export function verLaje(Lp: number, W: number, nNerv: number, esp: number, bitPos = 6.3, apoio = 0.06, bal: [number, number] = [0, 0]) {
+// laje contínua com carga uniforme w (kN/m) e apoios em 0, ...ai, L: momentos nos apoios pela equação dos três momentos
+export function continua(L: number, ai: number[], w: number) {
+  const x = [0, ...ai, L], n = x.length - 1, l = Array.from({ length: n }, (_, i) => x[i + 1] - x[i]);
+  const M = new Array(n + 1).fill(0);   // momento nos apoios (negativo = tração em cima)
+  if (n > 1) {   // sistema tridiagonal nos apoios internos 1..n-1
+    const m = n - 1, A = new Array(m).fill(0), B = new Array(m).fill(0), C = new Array(m).fill(0), D = new Array(m).fill(0);
+    for (let i = 0; i < m; i++) { A[i] = l[i]; B[i] = 2 * (l[i] + l[i + 1]); C[i] = l[i + 1]; D[i] = -w * (l[i] ** 3 + l[i + 1] ** 3) / 4; }
+    for (let i = 1; i < m; i++) { const k = A[i] / B[i - 1]; B[i] -= k * C[i - 1]; D[i] -= k * D[i - 1]; }
+    const s = new Array(m).fill(0); s[m - 1] = D[m - 1] / B[m - 1]; for (let i = m - 2; i >= 0; i--) s[i] = (D[i] - C[i] * s[i + 1]) / B[i];
+    for (let i = 0; i < m; i++) M[i + 1] = s[i];
+  }
+  let Mpos = 0, V = 0;
+  for (let i = 0; i < n; i++) {
+    const Va = w * l[i] / 2 + (M[i + 1] - M[i]) / l[i], Vb = w * l[i] - Va; V = Math.max(V, Math.abs(Va), Math.abs(Vb));
+    const xm = Math.min(l[i], Math.max(0, Va / w)); Mpos = Math.max(Mpos, M[i] + Va * xm - w * xm * xm / 2);
+  }
+  return { Mpos, Mneg: Math.max(0, ...M.map(v => -v)), V, Lmax: Math.max(...l) };
+}
+export function verLaje(Lp: number, W: number, nNerv: number, esp: number, bitPos = 6.3, apoio = 0.06, bal: [number, number] = [0, 0],
+  ai: number[] = [], AsSup = 0, AsTrelInf = 0) {
+  if (ai.length) {   // laje contínua: passa por cima de viga/parede (apoio no meio)
+    const gC = pp(esp) + G_REV, pdC = GF * (gC + Q_USO), c = continua(Lp, ai, pdC * W);
+    const d = esp * 100 - 2.5 - bitPos / 20, b = W * 100, zz = (M: number) => { const aa = 0.85 * fcd * b * 0.8, disc = d * d - 4 * 0.4 * M * 100 / aa; return disc > 0 ? d - 0.4 * (d - Math.sqrt(disc)) / 0.8 : 0.5 * d; };
+    const As_nec = c.Mpos * 100 / (fyd50 * zz(c.Mpos)), As_ef = (nNerv + 4) * AS[String(bitPos)] + AsTrelInf;
+    const s1 = secao(esp * 100, 15, (esp * 100 - 9) / 2), nfx = Math.max(1, Math.round(W / 0.15)), As_min = 0.0015 * s1.A * nfx;
+    const dn = esp * 100 - 2.5 - 0.4, Asn_nec = c.Mneg * 100 / (fyd50 * 0.9 * dn);
+    // flecha: vão maior como biapoiado (a favor da segurança; a continuidade só diminui)
+    const Ls = c.Lmax, pq = (gC + PSI2 * Q_USO) * 0.15 / 100, Ma = pq * (Ls * 100) ** 2 / 8, Mr = 1.3 * fctm * s1.I / s1.y;
+    let Ieq = s1.I;
+    if (Ma > Mr) { const ae = 210000 / (Ecs * 10), As1 = As_ef / nfx, xii = (-ae * As1 + Math.sqrt((ae * As1) ** 2 + 2 * 15 * ae * As1 * d)) / 15;
+      const I2 = 15 * xii ** 3 / 3 + ae * As1 * (d - xii) ** 2; Ieq = Math.min(s1.I, (Mr / Ma) ** 3 * s1.I + (1 - (Mr / Ma) ** 3) * I2); }
+    const f = 5 * pq * (Ls * 100) ** 4 / (384 * Ecs * Ieq) * (1 + ALFA_F), flim = Ls * 100 / 250;
+    // cortante: nervuras + diagonais das treliças que correm no painel (ø4,2 a cada 20 cm, 2 por treliça)
+    const nT = Math.round(AsTrelInf / (2 * 0.139)), Vd1 = c.V / nfx, k = Math.abs(1.6 - d / 100), rho = Math.min(0.02, AS[String(bitPos)] / (3 * d));
+    const VRd = 0.25 * fctd * k * (1.2 + 40 * rho) * 3 * d + nT * (2 * 0.139 / 20) * 0.9 * d * fyd60 * Math.SQRT2 / nfx;
+    const lbn = Math.max(0.3 * lb(bitPos), 10 * bitPos, 100), disp = (apoio - 0.025) * 1000 + (esp - 0.05) * 1000;
+    return { Md: c.Mpos, As_nec, As_ef, As_min, ok_As: As_ef >= Math.max(As_nec, As_min), f, flim, ok_f: f <= flim, Vd: Vd1, VRd, ok_V: Vd1 <= VRd, lb_min: lbn, ancor_disp: disp, ok_anc: disp >= lbn,
+      Mneg: c.Mneg, Asn_nec, Asn_ef: AsSup, ok_neg: AsSup >= Asn_nec };
+  }
+  return verLajeBi(Lp, W, nNerv, esp, bitPos, apoio, bal);
+}
+function verLajeBi(Lp: number, W: number, nNerv: number, esp: number, bitPos = 6.3, apoio = 0.06, bal: [number, number] = [0, 0]) {
   const gancho = esp - 0.05, g = pp(esp) + G_REV, q = Q_USO, pd = GF * (g + q);
   const [b0, b1] = bal, L = Math.max(0.5, Lp - b0 - b1);
   // momento no meio do vão: (g+q) no vão menos o alívio dos balanços só com o peso próprio (a favor da segurança, sem sobrecarga na ponta)
@@ -228,7 +282,7 @@ export function verLaje(Lp: number, W: number, nNerv: number, esp: number, bitPo
   const f = 5 * pq * (L * 100) ** 4 / (384 * Ecs * Ieq) * (1 + ALFA_F), flim = L * 100 / 250;
   const Vd1 = Vd / nfx, k = Math.abs(1.6 - d / 100), rho = Math.min(0.02, AS[String(bitPos)] / (3 * d)), VRd = 0.25 * fctd * k * (1.2 + 40 * rho) * 3 * d;
   const lbn = Math.max(0.3 * lb(bitPos), 10 * bitPos, 100), disp = (apoio - 0.025) * 1000 + gancho * 1000;
-  return { Md: Md / 100, As_nec, As_ef, As_min, ok_As: As_ef >= Math.max(As_nec, As_min), f, flim, ok_f: f <= flim, Vd: Vd1, VRd, ok_V: Vd1 <= VRd, lb_min: lbn, ancor_disp: disp, ok_anc: disp >= lbn };
+  return { Md: Md / 100, As_nec, As_ef, As_min, ok_As: As_ef >= Math.max(As_nec, As_min), f, flim, ok_f: f <= flim, Vd: Vd1, VRd, ok_V: Vd1 <= VRd, lb_min: lbn, ancor_disp: disp, ok_anc: disp >= lbn, Mneg: 0, Asn_nec: 0, Asn_ef: 0, ok_neg: true };
 }
 // comprimento de flambagem (NBR 16055): parede travada nas bordas verticais por paredes perpendiculares (L = distância entre elas)
 //   2 bordas travadas: β = 1 / (1 + (H/L)²) se H <= L; β = L / (2H) se H > L · 1 borda: β = 1 / (1 + (H / 3L)²) · nenhuma: β = 1
@@ -323,8 +377,16 @@ export const kgmDe = (k: string, laje: boolean, tg: string, pos?: number) => fam
 export const kgRel = (rel: Relacao, laje: boolean, tg: string, pos?: number) => rel.reduce((s, [k, L, fi]) => s + L.reduce((t, [c, q]) => t + c / 100 * q * kgmDe(fi ?? k, laje, tg, pos), 0), 0);
 // positivo da laje: o menor entre ø6,3, ø8,0 e ø10,0 que passa na verificação (flexão, flecha, cortante e ancoragem)
 export const BITS_POS = [6.3, 8, 10];
+// ferro de cima que passa sobre o apoio do meio: negativo ø8 + ø5 corrido em cada nervura + 2 ø8 em cada borda + banzo de cima das treliças
+export function asSupLaje(a: PecaArm): number {
+  const ai = a.apoiosInt ?? []; if (!ai.length) return 0;
+  const sob = (b: Barra) => ai.every(y => Math.min(b.y0, b.y1) <= y + 1e-6 && Math.max(b.y0, b.y1) >= y - 1e-6);
+  const bit: Record<string, number> = { VS1: 0.503, VS2: 0.503, VS3: 0.196 };
+  return a.bars.filter(b => bit[b.f] && Math.abs(b.x1 - b.x0) < 1e-6 && sob(b)).reduce((s, b) => s + bit[b.f], 0) + (a.AsTrelSup ?? 0);
+}
 export function escolherPositivo(a: PecaArm, esp: number, apoio = 0.06, bal: [number, number] = [0, 0]): { bit: number; ok: boolean } {
   const nn = new Set(a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => Math.round(b.x0 * 1000))).size, Lc = a.Hx(0);
-  for (const bit of BITS_POS) { const c = verLaje(Lc, a.L, nn, esp, bit, apoio, bal); if (c.ok_As && c.ok_f && c.ok_V && c.ok_anc) return { bit, ok: true }; }
+  // laje contínua (passa por cima de viga/parede): positivo no mínimo ø8 — segurança se o apoio do meio ceder
+  for (const bit of BITS_POS.filter(b => !(a.apoiosInt ?? []).length || b >= 8)) { const c = verLaje(Lc, a.L, nn, esp, bit, apoio, bal, a.apoiosInt ?? [], asSupLaje(a), a.AsTrelInf ?? 0); if (c.ok_As && c.ok_f && c.ok_V && c.ok_anc && c.ok_neg) return { bit, ok: true }; }
   return { bit: BITS_POS[BITS_POS.length - 1], ok: false };
 }
