@@ -283,7 +283,12 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
   if (laje) for (const p of E.pl) {
     const esp = E.espLaje(p), tg = tgDaEsp(esp), T = trelicasDoPainel(p, vigasT, tg), a = armarLaje(p, T, R, esp, E.trelBorda16 && esp >= 0.16 - 1e-6, cargaLinha(p.pav), E.apoiosLaje?.(p) ?? [],
       E.pontaApoiada ? (along: number, pos: number) => p.sentido === 'H' ? E.pontaApoiada!(p.pav, p.x0 + along, p.y0 + pos, 'H') : E.pontaApoiada!(p.pav, p.x0 + pos, p.y0 + along, 'V') : undefined,
-      E.paredeApoiada ? (pos: number, i0: number, i1: number) => p.sentido === 'H' ? E.paredeApoiada!(p.pav, 'V', p.x0 + pos, p.y0 + i0, p.y0 + i1) : E.paredeApoiada!(p.pav, 'H', p.y0 + pos, p.x0 + i0, p.x0 + i1) : undefined);
+      E.paredeApoiada ? (pos: number, i0: number, i1: number, vert = false) => {
+        // vert: parede ao longo do painel (mesmo sentido); senão atravessando
+        const H = p.sentido === 'H';
+        return vert ? (H ? E.paredeApoiada!(p.pav, 'H', p.y0 + pos, p.x0 + i0, p.x0 + i1) : E.paredeApoiada!(p.pav, 'V', p.x0 + pos, p.y0 + i0, p.y0 + i1))
+          : (H ? E.paredeApoiada!(p.pav, 'V', p.x0 + pos, p.y0 + i0, p.y0 + i1) : E.paredeApoiada!(p.pav, 'H', p.y0 + pos, p.x0 + i0, p.x0 + i1));
+      } : undefined);
     a.bal = E.balanco?.(p) ?? [0, 0];
     a.bitPos = escolherPositivo(a, esp, R.lajeApoio ?? 0.06, a.bal).bit;   // positivo pela verificação (ø6,3 → ø8,0 → ø10,0)
     const k = JSON.stringify([esp, a.bitPos, (a.apoiosInt ?? []).map(v => Math.round(v * 100)), a.bal.map(v => Math.round(v * 100)), Math.round(p.larg * 100), Math.round(p.comp * 100), p.dente ?? null, a.T.map(t => [t.vert, Math.round(t.pos * 100), Math.round(t.i0 * 100), Math.round(t.i1 * 100)]).sort(), (a.ref ?? []).map(r => r.txt)]);

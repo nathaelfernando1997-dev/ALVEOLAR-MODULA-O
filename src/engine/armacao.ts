@@ -118,7 +118,7 @@ export function trelicasDoPainel(p: PainelLaje, vigas: VigaTrel[], tipo: string)
 // treliça: ferro de cima (banzo superior) e os 2 de baixo (banzo inferior), cm² — trabalham como vigota junto com a laje
 const TG_SUP: Record<string, number> = { TG8: 0.312, TG12: 0.503, TG16: 0.503, TG20: 0.503 }, TG_INF = 2 * 0.139;
 // apoiosInt: posições (m, a partir da ponta) dos apoios no meio do painel — laje contínua que passa por cima de viga/parede
-export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0, apoiosInt: number[] = [], pontaOk?: (along: number, pos: number) => boolean, atravOk?: (pos: number, i0: number, i1: number) => boolean): PecaArm {
+export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0, apoiosInt: number[] = [], pontaOk?: (along: number, pos: number) => boolean, atravOk?: (pos: number, i0: number, i1: number, vert?: boolean) => boolean): PecaArm {
   const W = p.larg, Lc = p.comp, ab: Vao[] = [], d = p.dente;
   if (d) {
     const [u0, u1, v0, v1] = p.sentido === 'H' ? [d.x0 - p.x0, d.x1 - p.x0, d.y0 - p.y0, d.y1 - p.y0] : [d.y0 - p.y0, d.y1 - p.y0, d.x0 - p.x0, d.x1 - p.x0];
@@ -134,7 +134,7 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
   // parede de cima em cima de um apoio do meio: o peso desce direto no apoio, não carrega a laje
   const Tp = T.filter(t => !t.borda && (t.vert || !ai.some(x => Math.abs(t.pos - x) <= 0.30)));   // treliça de borda não é parede de cima
   // viga-parede: parede de cima que atravessa e passa em cima de parede de baixo perto dali não carrega a laje (vai para a parede de baixo)
-  const TpV = r.paredeVigaParede && atravOk ? Tp.filter(t => t.vert || !atravOk(t.pos, t.i0, t.i1)) : Tp;
+  const TpV = r.paredeVigaParede && atravOk ? Tp.filter(t => !atravOk(t.pos, t.i0, t.i1, t.vert)) : Tp;
   const atravessa = Tp.some(t => !t.vert);
   const novo: Barra[] = [], sob: number[] = [];
   for (const b of a.bars) {

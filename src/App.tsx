@@ -658,7 +658,7 @@ export default function App() {
       const { detalhar } = await import('./engine/pranchasArm.ts'), { paginaParaSvg } = await import('./engine/folhaDoc.ts');
       const E = { obra: projNome || nome.replace(/\.(dxf|dwg|pdf|json)$/i, ''), resp: 'Eng. Nathael Fernando Miranda dos Santos · CREA 1020724730D-GO', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })),
         ps: laje ? [] : [peca as Painel], pl: laje ? [peca as PainelLaje] : [], vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
-        espLaje: (q: PainelLaje) => espDaLaje(aj)(q) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts), travamento: travamentoParede(calc.ps), codP: (q: Painel) => codigoParede(q, sg), codL: (q: PainelLaje) => codigoLaje(q, sg),
+        espLaje: (q: PainelLaje) => espDaLaje(aj)(q) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts, calc.vigas, aj.paredeInteira), travamento: travamentoParede(calc.ps), codP: (q: Painel) => codigoParede(q, sg), codL: (q: PainelLaje) => codigoLaje(q, sg),
         liberado: aj.arm?.liberado ?? true, trelBorda16: aj.arm?.trelBorda16 ?? true, revisao: aj.arm?.revisao };
       const d = detalhar(E, laje), pgs = d.paginas.length > 3 ? d.paginas.slice(1, 3) : [d.paginas[1] ?? d.paginas[0]];   // as 2 folhas do tipo: jogo inferior e superior
       return { svg: pgs.map(paginaParaSvg).join(''), resumo: `Folha do tipo desta peça · aço ${br(d.kg, 1)} kg${d.avisos.length ? ' · ' + d.avisos.join(' · ') : ''}` };
@@ -1681,22 +1681,38 @@ const pontaApoiadaFn = (pavs: Pavimento[], ts: Trecho[]) => (pav: string, x: num
       || (w.o === u.o && Math.abs(w.c - u.c) < 0.15 && Math.min(w.e, u.e) - Math.max(w.s, u.s) > 0.3));   // corre em cima de uma parede de baixo
   });
 };
-// parede de cima (viga-parede) que atravessa a laje e passa em cima de uma parede de baixo perto dali (até 1,5 m, ~metade da altura):
-// o peso dela vai para a parede de baixo, a laje não carrega — coordenadas da planta de baixo; o/c = alinhamento, a..b = trecho sobre a laje
-const paredeApoiadaFn = (pavs: Pavimento[], ts: Trecho[]) => (pav: string, o: 'H' | 'V', c: number, a: number, b: number): boolean => {
+// parede de cima (viga-parede) em cima da laje: o peso vai para as paredes/vigas de baixo que ela cruza ou em que encosta
+// (coordenadas da planta de baixo; o/c = alinhamento da parede, a..b = trecho em cima da laje).
+// Apoios ao longo da parede: onde cruza parede ou viga de baixo, trecho em cima de parede de baixo paralela, e a ponta encostada
+// numa parede de cima que tem apoio a até 1,5 m do encontro. Vale em balanço até 1,5 m (~metade da altura) de um apoio; parede
+// marcada "inteira" (uma peça só/amarrada) vence o vão entre dois apoios até 2× a altura. Porta no caminho anula.
+type SegLinha = { o: 'H' | 'V'; c: number; s: number; e: number };
+const paredeApoiadaFn = (pavs: Pavimento[], ts: Trecho[], vigas: Viga[], inteiras: { pav: string; o: 'H' | 'V'; c: number; a: number; b: number }[] = []) =>
+  (pav: string, o: 'H' | 'V', c: number, a: number, b: number): boolean => {
   const ip = pavs.findIndex(q => q.id === pav), cima = pavs[ip + 1]; if (ip < 0 || !cima) return false;
   const tb = ts.filter(t => t.pav === pav), tc0 = ts.filter(t => t.pav === cima.id); if (!tb.length || !tc0.length) return false;
   const { dx, dy } = alinhar(tb, tc0, encaixeManual(pavs[ip], cima));
-  const u = tc0.map(t => { const off = t.o === 'H' ? dx : dy; return { o: t.o, c: t.c + (t.o === 'V' ? dx : dy), s: t.s + off, e: t.e + off,
-      portas: t.vaos.filter(v => !v.tag && v.inteiro).map(v => [v.a + off, v.b + off] as [number, number]) }; })
-    .find(t => t.o === o && Math.abs(t.c - c) < 0.10 && t.s <= a + 0.05 && t.e >= b - 0.05);
+  const baixo: SegLinha[] = [...tb.map(t => ({ o: t.o, c: t.c, s: t.s, e: t.e })),
+    ...vigas.filter(v => v.pav === pav && v.tipo !== 'trelica').map(v => ({ o: v.o, c: v.c, s: Math.min(v.a, v.b), e: Math.max(v.a, v.b) }))];
+  const tc = tc0.map(t => { const off = t.o === 'H' ? dx : dy; return { o: t.o, c: t.c + (t.o === 'V' ? dx : dy), s: t.s + off, e: t.e + off,
+    portas: t.vaos.filter(v => !v.tag && v.inteiro).map(v => [v.a + off, v.b + off] as [number, number]) }; });
+  // pontos de apoio diretos de uma parede de cima (posição ao longo dela)
+  const apoiosDe = (u: SegLinha) => baixo.flatMap(w => w.o !== u.o && w.c >= u.s - 0.30 && w.c <= u.e + 0.30 && u.c >= w.s - 0.10 && u.c <= w.e + 0.10 ? [w.c]
+    : w.o === u.o && Math.abs(w.c - u.c) < 0.15 && Math.min(w.e, u.e) - Math.max(w.s, u.s) > 0.3 ? [Math.max(w.s, u.s), Math.min(w.e, u.e)] : []);
+  const u = tc.find(t => t.o === o && Math.abs(t.c - c) < 0.10 && t.s <= a + 0.05 && t.e >= b - 0.05);
   if (!u) return false;
-  // porta (vão de altura inteira) entre o apoio e o trecho: a parede não trabalha como viga ali
-  const semPorta = (x: number) => !u.portas.some(([p, q]) => q > Math.min(x, a) && p < Math.max(x, b));
-  // pontos de apoio da parede de cima: onde cruza uma parede de baixo, e trechos em cima de parede de baixo paralela
-  const pts = tb.flatMap(w => w.o !== o && w.c >= u.s - 0.30 && w.c <= u.e + 0.30 && c >= w.s - 0.10 && c <= w.e + 0.10 ? [w.c]   // até 30 cm além da ponta: o encontro com a parede da quina
-    : w.o === o && Math.abs(w.c - c) < 0.15 && Math.min(w.e, u.e) - Math.max(w.s, u.s) > 0.3 ? [Math.max(w.s, u.s), Math.min(w.e, u.e)] : []);
-  return pts.some(x => Math.max(Math.abs(x - a), Math.abs(x - b)) <= 1.5 && semPorta(x));
+  const pts = apoiosDe(u);
+  // ponta encostada numa parede de cima perpendicular que tem apoio perto do encontro
+  for (const ponta of [u.s, u.e]) for (const w of tc) if (w.o !== o && Math.abs(w.c - ponta) <= 0.30 && u.c >= w.s - 0.30 && u.c <= w.e + 0.30
+    && apoiosDe(w).some(x => Math.abs(x - u.c) <= 1.5)) pts.push(ponta);
+  const semPorta = (x0: number, x1: number) => !u.portas.some(([p, q]) => q > Math.min(x0, x1) && p < Math.max(x0, x1));
+  if (pts.some(x => Math.max(Math.abs(x - a), Math.abs(x - b)) <= 1.5 && semPorta(x, x < a ? b : a))) return true;   // balanço curto
+  const inteira = inteiras.some(q => q.pav === cima.id && q.o === o && Math.abs(q.c - (o === 'V' ? c - dx : c - dy)) < 0.15
+    && q.a <= (o === 'H' ? a - dx : a - dy) + 0.05 && q.b >= (o === 'H' ? b - dx : b - dy) - 0.05);
+  if (!inteira) return false;
+  const vao = 2 * (cima.altura || 3);
+  const esq = pts.filter(x => x <= a + 0.05), dir = pts.filter(x => x >= b - 0.05);
+  return esq.some(x0 => dir.some(x1 => x1 - x0 <= vao && semPorta(x0, x1)));
 };
 const apoiosLaje = (aj: Ajustes) => (p: PainelLaje): number[] => {
   const o = p.sentido === 'V' ? 'H' : 'V', [s0, s1] = p.sentido === 'V' ? [Math.min(p.y0, p.y1), Math.max(p.y0, p.y1)] : [Math.min(p.x0, p.x1), Math.max(p.x0, p.x1)];
@@ -2346,7 +2362,7 @@ function CardArmacao({ ativos, calc, regras, aj, setAj, nome }: { ativos: Pavime
       const sg = siglas(ativos);
       const E = { obra, resp: 'Eng. Nathael Fernando Miranda dos Santos · CREA 1020724730D-GO', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })),
         ps: calc.ps.filter(p => pavs.includes(p.pav)), pl: calc.pl.filter(p => pavs.includes(p.pav)), vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
-        espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado, trelBorda16, revisao };
+        espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts, calc.vigas, aj.paredeInteira), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado, trelBorda16, revisao };
       const arq = titulo + (nomesPav.length < ativos.length ? ' - ' + nomesPav.join(' ') : '');
       if (o2 === 'paredes' || o2 === 'lajes') {
         const d = detalhar(E, o2 === 'lajes');
