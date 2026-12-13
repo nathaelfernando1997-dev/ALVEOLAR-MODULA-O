@@ -10,7 +10,7 @@ import {
 
 export interface EntradaArm {
   obra: string; resp: string; pavs: { id: string; nome: string }[]; ps: Painel[]; pl: PainelLaje[]; vigas: VigaTrel[]; regras: Regras;
-  espLaje: (p: PainelLaje) => number; balanco?: (p: PainelLaje) => [number, number]; apoiosLaje?: (p: PainelLaje) => number[]; travamento?: (p: Painel) => { L: number; n: number } | null; codP: (p: Painel) => string; codL: (p: PainelLaje) => string; liberado: boolean; trelBorda16: boolean; revisao?: string;   // número da revisão das folhas (padrão 00)
+  espLaje: (p: PainelLaje) => number; balanco?: (p: PainelLaje) => [number, number]; apoiosLaje?: (p: PainelLaje) => number[]; pontaApoiada?: (pav: string, x: number, y: number, o: 'H' | 'V') => boolean; paredeApoiada?: (pav: string, o: 'H' | 'V', c: number, a: number, b: number) => boolean; travamento?: (p: Painel) => { L: number; n: number } | null; codP: (p: Painel) => string; codL: (p: PainelLaje) => string; liberado: boolean; trelBorda16: boolean; revisao?: string;   // número da revisão das folhas (padrão 00)
 }
 type Tipo = { g: (Painel | PainelLaje)[]; a: PecaArm; rel: Relacao; kg: number; vol: number; area: number; alc: [number, number, number][]; ntrab: number; tg: string; esp: number };
 export interface LinhaAco { pav: string; codigo: string; tipo: string; pos: string; bit: number | string; qtd: number; c: number }   // c em m
@@ -281,7 +281,9 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
   const grupos = new Map<string, Tipo>();
   const vigasT = E.vigas;
   if (laje) for (const p of E.pl) {
-    const esp = E.espLaje(p), tg = tgDaEsp(esp), T = trelicasDoPainel(p, vigasT, tg), a = armarLaje(p, T, R, esp, E.trelBorda16 && esp >= 0.16 - 1e-6, cargaLinha(p.pav), E.apoiosLaje?.(p) ?? []);
+    const esp = E.espLaje(p), tg = tgDaEsp(esp), T = trelicasDoPainel(p, vigasT, tg), a = armarLaje(p, T, R, esp, E.trelBorda16 && esp >= 0.16 - 1e-6, cargaLinha(p.pav), E.apoiosLaje?.(p) ?? [],
+      E.pontaApoiada ? (along: number, pos: number) => p.sentido === 'H' ? E.pontaApoiada!(p.pav, p.x0 + along, p.y0 + pos, 'H') : E.pontaApoiada!(p.pav, p.x0 + pos, p.y0 + along, 'V') : undefined,
+      E.paredeApoiada ? (pos: number, i0: number, i1: number) => p.sentido === 'H' ? E.paredeApoiada!(p.pav, 'V', p.x0 + pos, p.y0 + i0, p.y0 + i1) : E.paredeApoiada!(p.pav, 'H', p.y0 + pos, p.x0 + i0, p.x0 + i1) : undefined);
     a.bal = E.balanco?.(p) ?? [0, 0];
     a.bitPos = escolherPositivo(a, esp, R.lajeApoio ?? 0.06, a.bal).bit;   // positivo pela verificação (ø6,3 → ø8,0 → ø10,0)
     const k = JSON.stringify([esp, a.bitPos, (a.apoiosInt ?? []).map(v => Math.round(v * 100)), a.bal.map(v => Math.round(v * 100)), Math.round(p.larg * 100), Math.round(p.comp * 100), p.dente ?? null, a.T.map(t => [t.vert, Math.round(t.pos * 100), Math.round(t.i0 * 100), Math.round(t.i1 * 100)]).sort(), (a.ref ?? []).map(r => r.txt)]);

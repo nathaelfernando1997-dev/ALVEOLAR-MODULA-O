@@ -118,7 +118,7 @@ export function trelicasDoPainel(p: PainelLaje, vigas: VigaTrel[], tipo: string)
 // treliça: ferro de cima (banzo superior) e os 2 de baixo (banzo inferior), cm² — trabalham como vigota junto com a laje
 const TG_SUP: Record<string, number> = { TG8: 0.312, TG12: 0.503, TG16: 0.503, TG20: 0.503 }, TG_INF = 2 * 0.139;
 // apoiosInt: posições (m, a partir da ponta) dos apoios no meio do painel — laje contínua que passa por cima de viga/parede
-export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0, apoiosInt: number[] = []): PecaArm {
+export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0, apoiosInt: number[] = [], pontaOk?: (along: number, pos: number) => boolean, atravOk?: (pos: number, i0: number, i1: number) => boolean): PecaArm {
   const W = p.larg, Lc = p.comp, ab: Vao[] = [], d = p.dente;
   if (d) {
     const [u0, u1, v0, v1] = p.sentido === 'H' ? [d.x0 - p.x0, d.x1 - p.x0, d.y0 - p.y0, d.y1 - p.y0] : [d.y0 - p.y0, d.y1 - p.y0, d.x0 - p.x0, d.x1 - p.x0];
@@ -133,6 +133,8 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
   const ai = apoiosInt.filter(x => x > 0.3 && x < Lc - 0.3).sort((x, y) => x - y);
   // parede de cima em cima de um apoio do meio: o peso desce direto no apoio, não carrega a laje
   const Tp = T.filter(t => !t.borda && (t.vert || !ai.some(x => Math.abs(t.pos - x) <= 0.30)));   // treliça de borda não é parede de cima
+  // viga-parede: parede de cima que atravessa e passa em cima de parede de baixo perto dali não carrega a laje (vai para a parede de baixo)
+  const TpV = r.paredeVigaParede && atravOk ? Tp.filter(t => t.vert || !atravOk(t.pos, t.i0, t.i1)) : Tp;
   const atravessa = Tp.some(t => !t.vert);
   const novo: Barra[] = [], sob: number[] = [];
   for (const b of a.bars) {
@@ -154,10 +156,11 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
   const g = esp - 0.05;   // perna do gancho do positivo: sobe até a capa de cima
   const nervX = a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => b.x0), AsTS = nTrel * (TG_SUP[tgDaEsp(esp)] ?? 0.503);
   const vp = !!r.paredeVigaParede;
-  const ref = carga > 0 ? (ai.length && !atravessa ? reforcosLongoCont(Tp, Lc, W, esp, carga, nervX, ai, asSupLaje({ ...a, bars: novo, apoiosInt: ai, AsTrelSup: AsTS } as PecaArm), vp)
-    : ai.length && atravessa
-    ? reforcosCont(Tp, Lc, W, esp, carga, nervX, ai, asSupLaje({ ...a, bars: novo, apoiosInt: ai, AsTrelSup: AsTS } as PecaArm), vp)
-    : reforcos(Tp, Lc, W, esp, carga, nervX, vp)) : [];
+  const atravV = TpV.some(t => !t.vert);
+  const ref = carga > 0 ? (ai.length && !atravV ? reforcosLongoCont(TpV, Lc, W, esp, carga, nervX, ai, asSupLaje({ ...a, bars: novo, apoiosInt: ai, AsTrelSup: AsTS } as PecaArm), vp, pontaOk)
+    : ai.length && atravV
+    ? reforcosCont(TpV, Lc, W, esp, carga, nervX, ai, asSupLaje({ ...a, bars: novo, apoiosInt: ai, AsTrelSup: AsTS } as PecaArm), vp, pontaOk)
+    : reforcos(TpV, Lc, W, esp, carga, nervX, vp, pontaOk)) : [];
   for (const rf of ref) {   // ferro de reforço embaixo, de apoio a apoio, com gancho como o positivo
     const f = rf.bit === 10 ? 'RI1' : 'RI2';
     const xs = rf.porNerv ? [...new Set(a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => b.x0))]
@@ -174,11 +177,11 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
 // 'longo': parede ao longo do vão (faixa vira viguinha maciça na espessura da laje); 'atravessa': parede atravessando os painéis
 // (carga em linha a 'pos' do apoio, distribuída pela largura do painel). A favor da segurança: sem contar a parede de cima trabalhando junto.
 const AREA: Record<string, number> = { '10': 0.785, '12.5': 1.227 };
-export function reforcos(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], vp = false): Reforco[] {
+export function reforcos(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], vp = false, pontaOk?: (along: number, pos: number) => boolean): Reforco[] {
   const out: Reforco[] = [], d = esp * 100 - 3.5, fcdc = FCK / GC / 10;
   const vrd = (bcm: number, As: number) => 0.25 * fctd * Math.abs(1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, As / (bcm * d))) * bcm * d;   // kN (sem estribo)
   for (const t of T) {
-    if (t.vert) { out.push(...reforcosLongoCont([t], Lc, W, esp, q, nerv, [], 0, vp)); continue; }
+    if (t.vert) { out.push(...reforcosLongoCont([t], Lc, W, esp, q, nerv, [], 0, vp, pontaOk)); continue; }
     if (t.vert) {   // (antigo) ao longo do vão: carga q no trecho i0..i1 de um vão biapoiado
       const a0 = Math.max(0, t.i0), a1 = Math.min(Lc, t.i1), N = 200; let RA = 0, W1 = 0, M = 0, Mm = 0;
       for (let k = 0; k < N; k++) { const x = (k + 0.5) * Lc / N; if (x >= a0 && x <= a1) { W1 += q * Lc / N; RA += q * Lc / N * (Lc - x) / Lc; } }
@@ -244,7 +247,7 @@ export function continuaP(L: number, ai: number[], w: number, P: [number, number
     xs.push(xx); Vs.push(v); Ms.push(mm); }
   return { M, R, xs, Vs, Ms, Mpos: Math.max(0, ...Ms), Mneg: Math.max(0, ...Ms.map(v => -v)), V: Math.max(...Vs.map(Math.abs)) };
 }
-export function reforcosCont(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], ai: number[], AsSup: number, vp = false): Reforco[] {
+export function reforcosCont(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], ai: number[], AsSup: number, vp = false, pontaOk?: (along: number, pos: number) => boolean): Reforco[] {
   const d = esp * 100 - 3.5, fcdc = FCK / GC / 10, nm = Math.max(1, nerv.length / W);
   const vrd = (bcm: number, As: number) => 0.25 * fctd * Math.abs(1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, As / (bcm * d))) * bcm * d;
   const at = T.filter(t => !t.vert), lo = T.filter(t => t.vert);
@@ -273,13 +276,13 @@ export function reforcosCont(T: Trel[], Lc: number, W: number, esp: number, q: n
   const out: Reforco[] = at.map(t => ({ modo: 'atravessa', pos: t.pos, i0: t.i0, i1: t.i1, faixa: 0.40, n: Math.round(nm * W), bit, porNerv: falta > 0, q, Md: Math.max(Mp, Mn), Vd: c.V, ok, macico: false, txt, Mneg: Mn, Rap }));
   // trechos maciços entram como faixas atravessadas (desenho e peso)
   for (const [a0, a1] of fx) out.push({ modo: 'atravessa', pos: (a0 + a1) / 2, i0: 0, i1: W, faixa: a1 - a0, n: 0, bit, porNerv: false, q: 0, Md: 0, Vd: 0, ok: true, macico: false, txt: 'trecho maciço da laje contínua' });
-  out.push(...reforcosLongoCont(lo, Lc, W, esp, q, nerv, ai, AsSup, vp));
+  out.push(...reforcosLongoCont(lo, Lc, W, esp, q, nerv, ai, AsSup, vp, pontaOk));
   return out;
 }
 // parede de cima ao longo do vão (laje biapoiada ou contínua): a faixa embaixo da parede vira viguinha maciça na espessura da laje.
 // vp (viga-parede): a parede de cima trabalha como viga e leva o peso para as duas pontas — a faixa recebe 2 cargas concentradas.
 // Procura a faixa mais estreita (de 20 em 20 cm... 10 em 10 cm, até a largura do painel) que passa no momento, no cortante, no espaço das barras e na flecha.
-export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], ai: number[], AsSup: number, vp = false): Reforco[] {
+export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], ai: number[], AsSup: number, vp = false, pontaOk?: (along: number, pos: number) => boolean): Reforco[] {
   const h = esp * 100, d = h - 3.5, fcdc = FCK / GC / 10, out: Reforco[] = [];
   const vrd = (bcm: number, As: number) => 0.25 * fctd * Math.abs(1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, As / (bcm * d))) * bcm * d;
   const br1 = (v: number) => String(Math.round(v * 10) / 10).replace('.', ','), br2 = (v: number) => v.toFixed(2).replace('.', ',');
@@ -287,7 +290,7 @@ export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number,
     const a0 = Math.max(0, t.i0), a1 = Math.min(Lc, t.i1), Lw = a1 - a0, N = 60;
     // cargas da parede (característica, kN)
     // ponta da parede a até 30 cm de um apoio (parede/viga embaixo): o peso dela desce direto no apoio (mesma regra da parede que atravessa)
-    const noApoio = (x: number) => [0, ...ai, Lc].some(y => Math.abs(x - y) <= 0.30);
+    const noApoio = (x: number) => [0, ...ai, Lc].some(y => Math.abs(x - y) <= 0.30) || !!pontaOk?.(x, t.pos);
     const Pk: [number, number][] = vp ? ([[Math.max(a0, 0.02), q * Lw / 2], [Math.min(a1, Lc - 0.02), q * Lw / 2]] as [number, number][]).filter(([x]) => !noApoio(x))
       : Array.from({ length: N }, (_, k) => [a0 + (k + 0.5) * Lw / N, q * Lw / N] as [number, number]);
     let esc: Reforco | null = null, ult: Reforco | null = null;
