@@ -55,6 +55,7 @@ export interface Regras {
   vigaPisoAbaixo?: number; // viga da linha de piso: quanto fica abaixo da laje (o resto passa pela laje e sobe)
   vaoViga: number;         // vão sem parede a partir do qual a viga é obrigatória
   beiral: number;          // balanço de laje permitido sem viga
+  paredeVigaParede?: boolean; // parede de cima ao longo da laje trabalha como viga-parede: o peso desce nas duas pontas da parede (decisão do RT)
   trelicaSobreVao?: boolean; // parede de cima sobre vão livre (sem parede embaixo): reforço com treliça na laje, não viga
   // produção e montagem
   densidade?: number;      // peso do concreto (kg/m³): 2500

@@ -930,6 +930,7 @@ export default function App() {
                 <label key={k}>{t}<input type="number" step="0.01" value={(regras[k] as number) ?? 0} onChange={e => setRegras({ ...regras, [k]: parseFloat(e.target.value) || 0 })} /></label>
               ))}
             </div>
+            <label className="chk"><input type="checkbox" checked={!!regras.paredeVigaParede} onChange={e => setRegras({ ...regras, paredeVigaParede: e.target.checked })} /> Parede de cima ao longo da laje trabalha como viga-parede: o peso desce nas duas pontas da parede (a faixa maciça embaixo recebe 2 cargas concentradas). Decisão do engenheiro: a parede precisa ser contínua e apoiar nas pontas</label>
             <label className="chk"><input type="checkbox" checked={!!regras.trelicaSobreVao} onChange={e => setRegras({ ...regras, trelicaSobreVao: e.target.checked })} /> Parede de cima sobre vão livre (sala integrada, passagem, sem parede embaixo): reforçar a laje com treliça em vez de viga. A viga continua só onde a laje apoia nessa linha</label>
             <h3>Produção e montagem</h3>
             <div className="grade">
