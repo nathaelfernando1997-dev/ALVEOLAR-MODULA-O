@@ -25,7 +25,7 @@ const br = (v: number, n = 2) => v.toLocaleString('pt-BR', { minimumFractionDigi
 const cm = (v: number) => String(Math.round(v * 1000) / 10).replace('.', ',');
 const bitTxt = (b: number | string) => typeof b === 'string' ? b : 'ø' + br(b, 1);
 
-function moldura(F: Folha, conteudo: string, titulo: string, folha: number, total: number, escala: string, E: EntradaArm) {
+function moldura(F: Folha, conteudo: string, titulo: string, folha: number, total: number, escala: string, E: EntradaArm, bloqueada = false) {
   F.r(10, 10, 400, 277, { lw: 0.9 });
   const x0 = 230, y0 = 10, w = 180, h = 46;
   F.r(x0, y0, w, h, { fill: '#ffffff', lw: 0.7 });
@@ -41,7 +41,9 @@ function moldura(F: Folha, conteudo: string, titulo: string, folha: number, tota
   lab(x0 + 123, y0 + 8.2, 'REVISÃO'); F.t(x0 + 123, y0 + 3.4, E.revisao ?? '00', 7);
   lab(x0 + 153, y0 + 8.2, 'FOLHA'); F.t(x0 + 153, y0 + 3.4, `${String(folha).padStart(2, '0')}/${String(total).padStart(2, '0')}`, 8, { bold: true });
   F.t(15, 279, titulo, 11, { bold: true, va: 'center' });
-  F.t(405, 279, E.liberado ? 'LIBERADO PARA PRODUÇÃO' : 'PARA CONFERÊNCIA — NÃO LIBERADO PARA PRODUÇÃO', 6.5, { color: E.liberado ? '#1e8449' : '#b03a2e', ha: 'right', va: 'center', bold: true });
+  // tipo com verificação não atendida nunca sai liberado, mesmo com o projeto liberado
+  const lib = E.liberado && !bloqueada;
+  F.t(405, 279, lib ? 'LIBERADO PARA PRODUÇÃO' : bloqueada ? 'NÃO LIBERADO — VERIFICAÇÃO NÃO ATENDIDA (NÃO PRODUZIR)' : 'PARA CONFERÊNCIA — NÃO LIBERADO PARA PRODUÇÃO', 6.5, { color: lib ? '#1e8449' : '#b03a2e', ha: 'right', va: 'center', bold: true });
   F.seg(10, 273, 410, 273, 0.5);
 }
 const tick = (F: Folha, x: number, y: number, c = '#333333', s = 0.7, w = 0.35) => F.seg(x - s, y - s, x + s, y + s, w, c);
@@ -358,7 +360,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
   tipos.forEach((t, it) => [0, 1].forEach(jogo => {
     const F = new Folha(), a = t.a, g = t.g, qtd = g.length, L = a.L, Hm = Math.max(a.Hx(0), a.Hx(L)), nome = `${pref}-${String(it + 1).padStart(2, '0')}`;
     const esc = [20, 25, 30, 40, 50, 75].find(e => L * 1000 / e <= 97 && Hm * 1000 / e <= 130) ?? 75, m = 1000 / esc;   // 2 vistas por folha
-    moldura(F, `ARMAÇÃO ${laje ? 'DA LAJE' : 'DO PAINEL'} ${nome}`, `${laje ? 'LAJE' : 'PAREDE'} TIPO ${nome} — ${cm(L)} x ${cm(Hm)}${laje ? ' x ' + cm(t.esp) : ''} cm — ${qtd} peça${qtd > 1 ? 's' : ''} — ${jogo ? 'FOLHA 2/2: JOGO SUPERIOR (VS · HS)' : 'FOLHA 1/2: JOGO INFERIOR (VI · HI)'}`, 2 + 2 * it + jogo, TOTAL, `vistas 1:${esc} · corte 1:10`, E);
+    moldura(F, `ARMAÇÃO ${laje ? 'DA LAJE' : 'DO PAINEL'} ${nome}`, `${laje ? 'LAJE' : 'PAREDE'} TIPO ${nome} — ${cm(L)} x ${cm(Hm)}${laje ? ' x ' + cm(t.esp) : ''} cm — ${qtd} peça${qtd > 1 ? 's' : ''} — ${jogo ? 'FOLHA 2/2: JOGO SUPERIOR (VS · HS)' : 'FOLHA 1/2: JOGO INFERIOR (VI · HI)'}`, 2 + 2 * it + jogo, TOTAL, `vistas 1:${esc} · corte 1:10`, E, !(ver[it].ok && t.kg * COEF_ICA / t.ntrab <= ALCA_CAP && (t.a.ref ?? []).every(r => r.ok)));
     const cods = g.map(cod).join(', ');
     F.t(15, 267.5, 'PEÇAS DESTE TIPO:', 6.2, { bold: true }); F.t(45, 267.5, cods.length < 150 ? cods : cods.slice(0, 150) + ' …', 6.6, { bold: true, color: '#1f3b57' });
     // 4 vistas, uma para cada camada e direção, na ordem de montagem
