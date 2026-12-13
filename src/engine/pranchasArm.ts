@@ -396,7 +396,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
       F.t(158, yy, 'REFORÇO EMBAIXO DE PAREDE DO PAVIMENTO DE CIMA', 6, { bold: true, color: '#d35400' });
       // paredes iguais (mesmo modo e mesma solução) numa linha só, com a maior; o que não couber até a moldura vai para a folha de verificações
       const grp = new Map<string, { rf: NonNullable<typeof t.a.ref>[number]; n: number }>();
-      for (const rf of t.a.ref) { const k = rf.modo + '|' + rf.txt + '|' + rf.ok, g = grp.get(k); if (!g) grp.set(k, { rf, n: 1 }); else { g.n++; if (rf.Md > g.rf.Md) g.rf = rf; } }
+      for (const rf of t.a.ref.filter(r => r.q > 0)) { const k = rf.modo + '|' + rf.txt + '|' + rf.ok, g = grp.get(k); if (!g) grp.set(k, { rf, n: 1 }); else { g.n++; if (rf.Md > g.rf.Md) g.rf = rf; } }
       const lista = [...grp.values()].sort((p, q) => Number(p.rf.ok) - Number(q.rf.ok) || q.rf.Md - p.rf.Md), YMIN = 12.5;
       for (const [i, { rf, n }] of lista.entries()) {
         const lns = wrap(rf.txt), resto = i < lista.length - 1 ? 3.6 : 0;   // guarda lugar para a linha "+ outros"
@@ -452,7 +452,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
       F.t(30, y, `${cm(t.a.L)} x ${cm(t.a.Hx(0))} · ${ver[i].txt}  ${ver[i].ok ? '✓' : '✗'}`, 5.4, { color: ver[i].ok ? INK : '#b03a2e' });
       y -= 3.5;
     });
-    const RF = laje ? tipos.flatMap((t, i) => (t.a.ref ?? []).map(rf => ({ t, i, rf }))) : [];
+    const RF = laje ? tipos.flatMap((t, i) => (t.a.ref ?? []).filter(rf => rf.q > 0).map(rf => ({ t, i, rf }))) : [];
     if (RF.length) {
       y -= 4; F.t(15, y, 'PAINÉIS COM REFORÇO EMBAIXO DE PAREDE DO PAVIMENTO DE CIMA', 7, { bold: true, color: '#d35400' });
       for (const { t, i, rf } of RF) { if (y < 40) break; y -= 4; F.t(15, y, `${pref}-${String(i + 1).padStart(2, '0')} (${t.g.map(cod).join(', ')}): ${br(rf.q, 1)} kN/m · ${rf.txt}`, 5.6, { color: rf.ok ? INK : '#b03a2e' }); }
@@ -460,7 +460,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
     if (avisos.length) { y -= 4; F.t(15, y, 'AVISOS', 7, { bold: true, color: '#b03a2e' }); for (const s of avisos.slice(0, 12)) { y -= 4; F.t(15, y, s, 5.6, { color: '#b03a2e' }); } }
     pags.push(F);
   }
-  const reforcos = laje ? tipos.flatMap((t, i) => t.g.flatMap(q => (t.a.ref ?? []).map(rf => ({ codigo: cod(q), tipo: `${pref}-${String(i + 1).padStart(2, '0')}`, txt: rf.txt, ok: rf.ok })))) : [];
+  const reforcos = laje ? tipos.flatMap((t, i) => t.g.flatMap(q => (t.a.ref ?? []).filter(rf => rf.q > 0).map(rf => ({ codigo: cod(q), tipo: `${pref}-${String(i + 1).padStart(2, '0')}`, txt: rf.txt, ok: rf.ok })))) : [];
   return { paginas: pags, linhas, tipos: NT, kg: kgTot, avisos, reforcos };
 }
 

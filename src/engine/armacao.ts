@@ -14,7 +14,7 @@ export interface Barra { f: string; x0: number; y0: number; x1: number; y1: numb
 export interface Vao { x0: number; x1: number; y0: number; y1: number; porta: boolean; tag: string }
 export interface Trel { n: number; vert: boolean; pos: number; i0: number; i1: number; tipo: string; borda?: boolean }
 // reforço da laje embaixo de parede do pavimento de cima (sem parede embaixo): faixa maciça (sem isopor) + ferro extra embaixo
-export interface Reforco { modo: 'longo' | 'atravessa'; pos: number; i0: number; i1: number; faixa: number; n: number; bit: number; porNerv: boolean; q: number; Md: number; Vd: number; ok: boolean; macico: boolean; txt: string }
+export interface Reforco { modo: 'longo' | 'atravessa'; pos: number; i0: number; i1: number; faixa: number; n: number; bit: number; porNerv: boolean; q: number; Md: number; Vd: number; ok: boolean; macico: boolean; txt: string; Mneg?: number; Rap?: number }
 export interface PecaArm { L: number; Hx: (x: number) => number; ab: Vao[]; slots: [number, number][]; zon: [number, number][]; bars: Barra[]; sobParede: number[]; T: Trel[]; esp: number; ref?: Reforco[]; bitPos?: number; bal?: [number, number]; apoiosInt?: number[]; AsTrelSup?: number; AsTrelInf?: number }   // bitPos: positivo (L1 e L4) escolhido pela verificação
 export interface VigaTrel { id: string; pav: string; o: 'H' | 'V'; c: number; a: number; b: number; n?: number }
 
@@ -152,7 +152,11 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
   }
   const nTrel = T.filter(t => t.vert && t.i1 - t.i0 >= 0.8 * Lc).length;
   const g = esp - 0.05;   // perna do gancho do positivo: sobe até a capa de cima
-  const ref = carga > 0 ? reforcos(Tp, Lc, W, esp, carga, a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => b.x0)) : [];
+  const nervX = a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => b.x0), AsTS = nTrel * (TG_SUP[tgDaEsp(esp)] ?? 0.503);
+  const ref = carga > 0 ? (ai.length && !atravessa ? reforcosLongoCont(Tp, Lc, W, esp, carga, nervX, ai, asSupLaje({ ...a, bars: novo, apoiosInt: ai, AsTrelSup: AsTS } as PecaArm))
+    : ai.length && atravessa
+    ? reforcosCont(Tp, Lc, W, esp, carga, nervX, ai, asSupLaje({ ...a, bars: novo, apoiosInt: ai, AsTrelSup: AsTS } as PecaArm))
+    : reforcos(Tp, Lc, W, esp, carga, nervX)) : [];
   for (const rf of ref) {   // ferro de reforço embaixo, de apoio a apoio, com gancho como o positivo
     const f = rf.bit === 10 ? 'RI1' : 'RI2';
     const xs = rf.porNerv ? [...new Set(a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => b.x0))]
@@ -161,7 +165,7 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
     for (const x of xs) novo.push({ f, x0: x + 0.012, y0: COB, x1: x + 0.012, y1: Lc - COB });
   }
   const bars = novo.filter(b => b.f !== 'L6').map(b => ['VI', 'RI1', 'RI2'].includes(b.f) ? { ...b, c: Math.hypot(b.x1 - b.x0, b.y1 - b.y0) + 2 * g } : b);
-  return { ...a, bars, sobParede: sob, T, esp, ref, apoiosInt: ai, AsTrelSup: nTrel * (TG_SUP[tgDaEsp(esp)] ?? 0.503), AsTrelInf: nTrel * TG_INF };
+  return { ...a, bars, sobParede: sob, T, esp, ref, apoiosInt: ai, AsTrelSup: AsTS, AsTrelInf: nTrel * TG_INF };
 }
 
 // ---------- reforço embaixo das paredes de cima ----------
@@ -206,6 +210,92 @@ export function reforcos(T: Trel[], Lc: number, W: number, esp: number, q: numbe
           : !porNerv ? `painel MACIÇO (sem isopor) + ø12,5 a cada ${esp_} cm embaixo, em toda a largura`
           : `${falta > 0 ? `+ 1 ø${String(bit).replace('.', ',')} embaixo em cada nervura` : 'ferro de baixo já basta'}; ${macico ? 'painel MACIÇO (sem isopor): o cortante não passa só nas nervuras' : 'faixa maciça de 40 cm (sem isopor) embaixo da parede'}` });
     }
+  }
+  return out;
+}
+
+// laje contínua (apoio no meio) com paredes de cima atravessando: as cargas das paredes entram juntas, como cargas em linha,
+// numa viga contínua de 1 m de largura (equação dos três momentos). A parede perto do apoio desce quase toda no apoio;
+// o trecho entre o apoio e a parede fica maciço (sem isopor) para o cortante e para a compressão do negativo.
+export function continuaP(L: number, ai: number[], w: number, P: [number, number][]) {
+  const x = [0, ...ai, L], n = x.length - 1, l = Array.from({ length: n }, (_, i) => x[i + 1] - x[i]);
+  const vao = (p: number) => Math.min(n - 1, Math.max(0, x.findIndex((v, i) => i < n && p >= v && p <= x[i + 1])));
+  const M = new Array(n + 1).fill(0);
+  if (n > 1) {
+    const m = n - 1, A = new Array(m).fill(0), B = new Array(m).fill(0), C = new Array(m).fill(0), D = new Array(m).fill(0);
+    for (let i = 0; i < m; i++) { A[i] = l[i]; B[i] = 2 * (l[i] + l[i + 1]); C[i] = l[i + 1]; D[i] = -w * (l[i] ** 3 + l[i + 1] ** 3) / 4; }
+    for (const [p, F] of P) { const j = vao(p), a = p - x[j], b = l[j] - a;
+      if (j + 1 <= n - 1) D[j] -= F * a * (l[j] ** 2 - a * a) / l[j];       // apoio à direita do vão j (interno j+1)
+      if (j >= 1) D[j - 1] -= F * b * (l[j] ** 2 - b * b) / l[j];           // apoio à esquerda do vão j (interno j)
+    }
+    for (let i = 1; i < m; i++) { const k = A[i] / B[i - 1]; B[i] -= k * C[i - 1]; D[i] -= k * D[i - 1]; }
+    const s = new Array(m).fill(0); s[m - 1] = D[m - 1] / B[m - 1]; for (let i = m - 2; i >= 0; i--) s[i] = (D[i] - C[i] * s[i + 1]) / B[i];
+    for (let i = 0; i < m; i++) M[i + 1] = s[i];
+  }
+  const R = new Array(n + 1).fill(0), Vs: number[] = [], Ms: number[] = [], xs: number[] = [];
+  const Va = l.map((li, i) => { let v = w * li / 2 + (M[i + 1] - M[i]) / li; for (const [p, F] of P) if (vao(p) === i) v += F * (x[i + 1] - p) / li; return v; });
+  l.forEach((li, i) => { const tot = w * li + P.filter(([p]) => vao(p) === i).reduce((s2, [, F]) => s2 + F, 0); R[i] += Va[i]; R[i + 1] += tot - Va[i]; });
+  const N = 400;
+  for (let k = 0; k <= N; k++) { const xx = L * k / N, i = vao(xx), u = xx - x[i];
+    let v = Va[i] - w * u, mm = M[i] + Va[i] * u - w * u * u / 2;
+    for (const [p, F] of P) if (vao(p) === i && p < xx) { v -= F; mm -= F * (xx - p); }
+    xs.push(xx); Vs.push(v); Ms.push(mm); }
+  return { M, R, xs, Vs, Ms, Mpos: Math.max(0, ...Ms), Mneg: Math.max(0, ...Ms.map(v => -v)), V: Math.max(...Vs.map(Math.abs)) };
+}
+export function reforcosCont(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], ai: number[], AsSup: number): Reforco[] {
+  const d = esp * 100 - 3.5, fcdc = FCK / GC / 10, nm = Math.max(1, nerv.length / W);
+  const vrd = (bcm: number, As: number) => 0.25 * fctd * Math.abs(1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, As / (bcm * d))) * bcm * d;
+  const at = T.filter(t => !t.vert), lo = T.filter(t => t.vert);
+  const P: [number, number][] = at.map(t => [Math.min(Math.max(t.pos, 0.05), Lc - 0.05), GF * q * Math.min(W, t.i1 - t.i0) / W]);
+  const w = GF * (pp(esp) + G_REV + Q_USO), c = continuaP(Lc, ai, w, P);
+  const cq = continuaP(Lc, ai, 0, P.map(([p, F]) => [p, F / GF]));   // só as paredes, característico: carga na viga do meio
+  // positivo (só a parte das paredes; o peso próprio já está no positivo da laje)
+  const cw = continuaP(Lc, ai, 0, P), Mp = cw.Mpos, As = Mp * 100 / (fyd50 * 0.85 * d), asExist = nm * 0.312, falta = Math.max(0, As - asExist);
+  let bit = 10; if (falta > nm * AREA['10']) bit = 12.5;
+  const okPos = falta <= nm * AREA['12.5'] && Mp * 100 <= 0.25 * 100 * d * d * fcdc;
+  // negativo sobre o apoio: ferro de cima (ø8 + ø5 + bordas + treliças) por metro
+  const Mn = c.Mneg, Asn = Mn * 100 / (fyd50 * 0.85 * d), okNeg = Asn <= AsSup / W;
+  // trecho maciço: onde o cortante não passa só nas nervuras ou onde o negativo comprime as nervuras embaixo
+  const VnRd = vrd(3, 0.312 + (falta > 0 ? AREA[String(bit)] : 0)) * nm, MnRd = 0.25 * nm * 3 * d * d * fcdc / 100;
+  const mac = c.xs.map((_, k) => Math.abs(c.Vs[k]) > VnRd || -c.Ms[k] > MnRd);
+  const faixas: [number, number][] = []; mac.forEach((m, k) => { if (!m) return; const xx = c.xs[k]; const f = faixas[faixas.length - 1];
+    if (f && xx - f[1] <= Lc / 400 + 1e-9) f[1] = xx; else faixas.push([xx, xx]); });
+  const fx = faixas.map(([a0, a1]) => [Math.max(0, Math.floor((a0 - 0.05) * 10) / 10), Math.min(Lc, Math.ceil((a1 + 0.05) * 10) / 10)] as [number, number]);
+  const okMac = c.V <= vrd(100, Math.max(AsSup / W, asExist + (falta > 0 ? nm * AREA[String(bit)] : 0)));
+  const Rap = Math.max(...ai.map(y => cq.R[[0, ...ai, Lc].indexOf(y)]));
+  const ok = okPos && okNeg && okMac;
+  const br1 = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
+  const txtMac = fx.length ? `maciço (sem isopor) ${fx.map(([a0, a1]) => `de ${Math.round(a0 * 100)} a ${Math.round(a1 * 100)} cm`).join(' e ')} da ponta` : 'faixa maciça de 20 cm no apoio';
+  const txt = !ok ? `NÃO RESOLVE NA LAJE CONTÍNUA: ${!okNeg ? `negativo pede ${br1(Asn)} cm²/m em cima (tem ${br1(AsSup / W)})` : !okMac ? 'cortante maior que a laje maciça aguenta' : 'positivo'} — prever viga ou parede embaixo`
+    : `CONTÍNUA: o apoio do meio recebe ${br1(Rap)} kN/m das paredes de cima · ${falta > 0 ? `+ 1 ø${String(bit).replace('.', ',')} embaixo em cada nervura` : 'ferro de baixo já basta'} · ${txtMac}`;
+  const out: Reforco[] = at.map(t => ({ modo: 'atravessa', pos: t.pos, i0: t.i0, i1: t.i1, faixa: 0.40, n: Math.round(nm * W), bit, porNerv: falta > 0, q, Md: Math.max(Mp, Mn), Vd: c.V, ok, macico: false, txt, Mneg: Mn, Rap }));
+  // trechos maciços entram como faixas atravessadas (desenho e peso)
+  for (const [a0, a1] of fx) out.push({ modo: 'atravessa', pos: (a0 + a1) / 2, i0: 0, i1: W, faixa: a1 - a0, n: 0, bit, porNerv: false, q: 0, Md: 0, Vd: 0, ok: true, macico: false, txt: 'trecho maciço da laje contínua' });
+  out.push(...reforcosLongoCont(lo, Lc, W, esp, q, nerv, ai, AsSup));
+  return out;
+}
+// parede de cima ao longo do vão numa laje contínua: a faixa embaixo da parede vira viguinha contínua sobre o apoio do meio
+export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number, q: number, nerv: number[], ai: number[], AsSup: number): Reforco[] {
+  const d = esp * 100 - 3.5, fcdc = FCK / GC / 10, out: Reforco[] = [];
+  const vrd = (bcm: number, As: number) => 0.25 * fctd * Math.abs(1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, As / (bcm * d))) * bcm * d;
+  for (const t of T) {
+    const a0 = Math.max(0, t.i0), a1 = Math.min(Lc, t.i1), N = 60, P: [number, number][] = [];
+    for (let k = 0; k < N; k++) { const x = a0 + (k + 0.5) * (a1 - a0) / N; P.push([x, GF * q * (a1 - a0) / N]); }
+    const c = continuaP(Lc, ai, 0, P), Md = c.Mpos, Mn = c.Mneg, Vd = c.V;
+    let faixa = 0.40; while (faixa < 0.80 && Math.max(Md, Mn) * 100 > 0.25 * faixa * 100 * d * d * fcdc) faixa += 0.20;
+    const kmdOk = Math.max(Md, Mn) * 100 <= 0.25 * faixa * 100 * d * d * fcdc;
+    const asExist = nerv.filter(x => Math.abs(x - t.pos) <= faixa / 2).length * 0.312;
+    const As = Md * 100 / (fyd50 * 0.85 * d), falta = Math.max(0, As - asExist);
+    let bit = 10, n = Math.max(2, Math.ceil(falta / AREA['10'] - 1e-9));
+    if (n > 4) { bit = 12.5; n = Math.max(2, Math.ceil(falta / AREA['12.5'] - 1e-9)); }
+    const nMax = Math.floor((faixa - 2 * COB) / 0.045) + 1;
+    const Asn = Mn * 100 / (fyd50 * 0.85 * d), AsnTem = AsSup / W * faixa, faltaN = Math.max(0, Asn - AsnTem), nN = faltaN > 0 ? Math.max(2, Math.ceil(faltaN / AREA['10'] - 1e-9)) : 0;
+    const vsw = 3 * (2 * 0.139 / 20) * 0.9 * d * fyd50 * Math.SQRT2;
+    const okV = Vd <= vrd(faixa * 100, asExist + n * AREA[String(bit)]) + vsw, ok = kmdOk && okV && n <= nMax && nN <= nMax;
+    const br1 = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
+    out.push({ modo: 'longo', pos: t.pos, i0: a0, i1: a1, faixa, n, bit, porNerv: false, q, Md: Math.max(Md, Mn), Vd, ok, macico: false, Mneg: Mn,
+      txt: ok ? `CONTÍNUA: faixa maciça de ${Math.round(faixa * 100)} cm (sem isopor) + ${n} ø${String(bit).replace('.', ',')} embaixo${nN ? ` + ${nN} ø10 em cima sobre o apoio do meio (M- ${br1(Mn)} kN.m)` : ''}`
+        : 'NÃO RESOLVE NA LAJE: prever viga ou parede embaixo' });
   }
   return out;
 }
