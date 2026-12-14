@@ -440,7 +440,7 @@ export default function App() {
       // o sentido da laje leva em conta as paredes do pavimento de cima
       // sem parede embaixo da borda da área coberta: viga apoiada em pilares
       const bv: Trecho[] = [];
-      const am = ambientes(p, t, pp, vz, { fechar: novo, cobertas: cob, vigasBorda: bv, juntar: (aj.lajeJuntar || []).filter(j => j.pav === p.id) });
+      const am = ambientes(p, t, pp, vz, { fechar: novo, cobertas: cob, vigasBorda: bv, juntar: (aj.lajeJuntar || []).filter(j => j.pav === p.id), separar: (aj.lajeSeparar || []).filter(j => j.pav === p.id) });
       for (const b of bv) b.esp = regras.vigaLargura;
       pisos.push(...bv);
       const m = modularLajes(am, regras, aj, [...t, ...pp, ...bv], cargasDeCima([...t, ...pp, ...bv], tc, man, regras.trelicaSobreVao), bordas);

@@ -22,12 +22,12 @@ const agrupa = (vs: number[], tol = 0.06) => {
 // op.fechar = cálculo novo (motor 2): fecha quinas abertas e tira sobras minúsculas
 // op.cobertas = ambientes do pavimento de cima (nesta planta): área sem paredes embaixo deles (garagem, varanda) leva laje,
 // apoiada em vigas na borda, que voltam em `op.vigasBorda`
-export function ambientes(pav: Pavimento, ts: Trecho[], extras: Trecho[] = [], vazios: Box[] = [], op: { fechar?: boolean; cobertas?: Box[]; vigasBorda?: Trecho[]; juntar?: { o: 'H' | 'V'; c: number; a: number; b: number }[] } = {}): Ambiente[] {
+export function ambientes(pav: Pavimento, ts: Trecho[], extras: Trecho[] = [], vazios: Box[] = [], op: { fechar?: boolean; cobertas?: Box[]; vigasBorda?: Trecho[]; juntar?: { o: 'H' | 'V'; c: number; a: number; b: number }[]; separar?: { o: 'H' | 'V'; c: number; a: number; b: number }[] } = {}): Ambiente[] {
   let cobertas = op.cobertas ?? [];
   const vigasBorda = op.vigasBorda;
   if (cobertas.length) {
     // só as áreas de cima que ficam (quase todas) fora dos ambientes daqui
-    const base = ambientes(pav, ts, extras, vazios, { fechar: op.fechar, juntar: op.juntar });
+    const base = ambientes(pav, ts, extras, vazios, { fechar: op.fechar, juntar: op.juntar, separar: op.separar });
     const sob = (b: Box) => base.reduce((s, a) => s + Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)), 0);
     cobertas = cobertas.filter(b => { const A = (b.x1 - b.x0) * (b.y1 - b.y0); return A > 1 && A - sob(b) > 0.3 * A; });
     if (!cobertas.length) return base;
@@ -38,8 +38,9 @@ export function ambientes(pav: Pavimento, ts: Trecho[], extras: Trecho[] = [], v
   const ate = (t: Trecho, lim: number, dir: 1 | -1) => T0.filter(q => q.o !== t.o && chega(q, t.c) && dir * (q.c - lim) > 0 && dir * (q.c - lim) <= 0.4)
     .reduce((m, q) => dir * (q.c - m) > 0 ? q.c : m, lim);
   const T = op.fechar ? T0.map(t => ({ ...t, s: ate(t, t.s, -1), e: ate(t, t.e, 1) })) : T0;
-  const xs = agrupa([...T.filter(t => t.o === 'V').map(t => t.c), ...[...vazios, ...cobertas].flatMap(v => [v.x0, v.x1])]);
-  const ys = agrupa([...T.filter(t => t.o === 'H').map(t => t.c), ...[...vazios, ...cobertas].flatMap(v => [v.y0, v.y1])]);
+  const separar = op.separar ?? [];   // linhas que só separam ambientes (não são apoio nem viga)
+  const xs = agrupa([...T.filter(t => t.o === 'V').map(t => t.c), ...[...vazios, ...cobertas].flatMap(v => [v.x0, v.x1]), ...separar.filter(l => l.o === 'V').map(l => l.c)]);
+  const ys = agrupa([...T.filter(t => t.o === 'H').map(t => t.c), ...[...vazios, ...cobertas].flatMap(v => [v.y0, v.y1]), ...separar.filter(l => l.o === 'H').map(l => l.c)]);
   if (xs.length < 2 || ys.length < 2) return [];
   // parede cobrindo uma aresta da malha (folga para colunas nos encontros)
   // a aresta pode estar coberta por mais de um trecho (parede dividida nos encontros em T)
@@ -101,12 +102,18 @@ export function ambientes(pav: Pavimento, ts: Trecho[], extras: Trecho[] = [], v
       T.push(t); vigasBorda?.push(t);
     }
   }
+  // linha de separação marcada entre duas células vizinhas
+  const separa = (i: number, j: number, i2: number, j2: number) => {
+    if (!separar.length) return false;
+    if (i2 !== i) { const c = xs[Math.max(i, i2)], m = (ys[j] + ys[j + 1]) / 2; return separar.some(l => l.o === 'V' && Math.abs(l.c - c) < 0.08 && l.a <= m && m <= l.b); }
+    const c = ys[Math.max(j, j2)], m = (xs[i] + xs[i + 1]) / 2; return separar.some(l => l.o === 'H' && Math.abs(l.c - c) < 0.08 && l.a <= m && m <= l.b);
+  };
   // ambientes = componentes internas
   const comp = new Array(nx * ny).fill(-1); let nc = 0;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     if (fora[id(i, j)] || comp[id(i, j)] >= 0) continue;
     const st = [[i, j]]; comp[id(i, j)] = nc;
-    while (st.length) { const [a, b] = st.pop()!; for (const [c2, d2, ok] of viz(a, b)) if (ok && comp[id(c2, d2)] < 0 && !fora[id(c2, d2)]) { comp[id(c2, d2)] = nc; st.push([c2, d2]); } }
+    while (st.length) { const [a, b] = st.pop()!; for (const [c2, d2, ok] of viz(a, b)) if (ok && !separa(a, b, c2, d2) && comp[id(c2, d2)] < 0 && !fora[id(c2, d2)]) { comp[id(c2, d2)] = nc; st.push([c2, d2]); } }
     nc++;
   }
   // vizinhas de um lado do retângulo: alguma fora (ou além da malha) = lado externo
