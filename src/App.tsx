@@ -330,7 +330,9 @@ export default function App() {
       // cálculo novo (motor 2); projetos salvos antes continuam com o cálculo de quando foram feitos
       const novo = (regras.motor ?? 1) >= 2;
       // área coberta pelo pavimento de cima (nesta planta): embaixo dela leva laje mesmo sem paredes (garagem)
-      const cob = novo && cima && al ? ambientes(cima, tc, [], [], { fechar: true }).map(a => ({ x0: a.x0 + al.dx, x1: a.x1 + al.dx, y0: a.y0 + al.dy, y1: a.y1 + al.dy })) : [];
+      // ajuste "área da laje": a laje deste pavimento só onde foi marcada (ex.: garagem do subsolo); o resto do pavimento de cima fica no chão
+      const cobAj = (aj.lajeArea || []).filter(b => b.pav === p.id).map(({ x0, x1, y0, y1 }) => ({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: Math.min(y0, y1), y1: Math.max(y0, y1) }));
+      const cob = cobAj.length ? cobAj : novo && cima && al ? ambientes(cima, tc, [], [], { fechar: true }).map(a => ({ x0: a.x0 + al.dx, x1: a.x1 + al.dx, y0: a.y0 + al.dy, y1: a.y1 + al.dy })) : [];
       // "LAJE IMPERMEABILIZADA" na planta de cima: é a laje deste pavimento (cobertura de varanda, área gourmet)
       if (novo && cima && al) for (const x of leitura.textos.filter(x => /LAJE\s+IMPERME/i.test(x.text) && x.x > cima.box.x0 && x.x < cima.box.x1 && x.y > cima.box.y0 && x.y < cima.box.y1)) {
         const c = caixaDoPonto(tc, x.x, x.y);

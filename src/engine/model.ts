@@ -423,6 +423,7 @@ export interface Ajustes {
   vigasManuais?: { pav: string; o: 'H' | 'V'; c: number; a: number; b: number }[];   // vigas desenhadas no sistema (apoio da laje, como a LINHA DE PISO)
   naoPinar?: string[];                     // trechos onde a pinagem automática não deve ser feita
   lajeFora?: string[];                     // ambientes sem laje (vazio, área externa)
+  lajeArea?: { pav: string; x0: number; x1: number; y0: number; y1: number }[];   // onde este pavimento leva laje embaixo do de cima (ex.: só a garagem do subsolo); o resto fica no chão, sem laje e sem viga de borda
   lajeGiro?: string[];                     // ambientes com o sentido dos painéis invertido
   paredeNumFixa?: Record<string, number>;  // numeração das paredes congelada (chaveNumParede -> número): etiquetas já impressas não mudam
   lajeNumFixa?: Record<string, number>;    // numeração das lajes congelada (chaveNumLaje -> número): etiquetas já impressas não mudam
