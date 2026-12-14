@@ -250,6 +250,7 @@ export function modularLajes(ambs: Ambiente[], r: Regras, aj: Ajustes, ts: Trech
     const apOver = aj.lajeApoioLado?.[a.id];
     const apo = (lado: 'o' | 'l' | 's' | 'n') => apOver?.[lado] != null ? apOver[lado]! : !a.apoio[lado] ? 0 : vizinho(lado) ? r.lajeApoio : (r.lajeApoioBorda ?? 0.10);
     // planeja os apoios num sentido: bordas + paredes internas (a laje apoia nelas) + vigas só onde faltar
+    const LC = aj.lajeCompAmb?.[a.id] ?? r.lajeComp;   // comprimento máximo (ajuste por ambiente)
     const plano = (sent: 'H' | 'V') => {
       const [ini, fim] = sent === 'H' ? [cx0, cx1] : [cy0, cy1];
       const [l0, l1] = sent === 'H' ? [cy0, cy1] : [cx0, cx1];
@@ -274,10 +275,10 @@ export function modularLajes(ambs: Ambiente[], r: Regras, aj: Ajustes, ts: Trech
         if (vao <= 0.05) continue;
         const [pA, pB] = lados(sent).pontas;
         const A = k === 0 ? (bA ? bA.c : s0 - apo(pA)) : s0 - ap, B = k === apoios.length - 2 ? (bB ? bB.c : s1 + apo(pB)) : s1 + ap;
-        const nV = Math.ceil((B - A) / r.lajeComp - 1e-9);
+        const nV = Math.ceil((B - A) / LC - 1e-9);
         if (nV <= 1) { vaos.push([s0, s1]); continue; }
         // uma viga só: tenta embaixo de uma parede de cima, se os dois painéis couberem
-        const cabe = (c: number) => (c - esV / 2 + ap) - A <= r.lajeComp + 1e-6 && B - (c + esV / 2 - ap) <= r.lajeComp + 1e-6;
+        const cabe = (c: number) => (c - esV / 2 + ap) - A <= LC + 1e-6 && B - (c + esV / 2 - ap) <= LC + 1e-6;
         const meio = (p: number, q: number) => Math.abs(p - (A + B) / 2) - Math.abs(q - (A + B) / 2);
         const ok = (c: number) => c > s0 + 0.5 && c < s1 - 0.5 && cabe(c);
         // 1º no alinhamento de uma parede que chega na lateral do ambiente (no L/T das paredes); 2º embaixo de parede de cima
@@ -350,7 +351,7 @@ export function modularLajes(ambs: Ambiente[], r: Regras, aj: Ajustes, ts: Trech
       if (pend1 !== null) dentes.push({ p: pn, ponta: 1, c: pend1 });
     } });
     const maior = Math.max(...P.filter(p => p.amb === a.id).map(p => p.comp), 0);
-    if (maior > r.lajeComp + 0.005) L.aviso = (L.aviso ? L.aviso + ' · ' : '') + `painel de ${br2(maior)} m (com o beiral) passa do máximo de ${br2(r.lajeComp)} m — viga intermediária ou beiral menor`;
+    if (maior > LC + 0.005) L.aviso = (L.aviso ? L.aviso + ' · ' : '') + `painel de ${br2(maior)} m (com o beiral) passa do máximo de ${br2(LC)} m — viga intermediária ou beiral menor`;
   }
   // beiral que bate em outra laje numa parte da fileira: o painel avança só na parte livre (dente)
   const f = r.lajeFolga ?? 0.02;
