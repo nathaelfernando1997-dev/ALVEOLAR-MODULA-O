@@ -57,6 +57,8 @@ export interface Regras {
   beiral: number;          // balanço de laje permitido sem viga
   paredeVigaParede?: boolean; // parede de cima ao longo da laje trabalha como viga-parede: o peso desce nas duas pontas da parede (decisão do RT)
   // cargas que descem dos pavimentos de cima (NBR 6120): usadas na carga das paredes e na parede de cima apoiada na laje
+  lajeNegBit?: number;     // bitola do ferro de cima da laje (negativo e bordas): 8 (padrão) ou 6,3
+  lajePosLivre?: boolean;  // laje contínua: positivo pelo cálculo (pode ser ø6,3); padrão = mínimo ø8 (reserva se o apoio do meio falhar)
   revPiso?: number;        // piso + contrapiso + forro das lajes (kN/m²): 1,0
   revParede?: number;      // revestimento das paredes, somando as 2 faces (massa, cerâmica) (kN/m² de parede): 0
   cobertura?: number;      // a última laje é cobertura: telhado + impermeabilização em cima dela (kN/m²); 0 = piso comum

@@ -5,7 +5,7 @@ import { Folha, type Pagina } from './folhaDoc.ts';
 import {
   armarParede, armarLaje, betaParede, trelicasDoPainel, alcas, relacao, pesoPeca, verLaje, verParede, manuseio, tgDaEsp, comp, fam, bitDe, kgmDe, kgRel,
   POS, POSL, COB, ALCA_CAP, COEF_ICA, ALCA_KEY, TG_KG, pp, G_REV, Q_USO, GF, lb, type PecaArm, type Relacao, type VigaTrel,
-  escolherPositivo, asSupLaje, usarCargas,
+  escolherPositivo, asSupLaje, usarCargas, usarArmLaje,
 } from './armacao.ts';
 
 export interface EntradaArm {
@@ -263,6 +263,7 @@ function tabela(F: Folha, rel: Relacao, qtd: number, X0: number, Ytop: number, l
 
 // análise das peças (tipos, armação e verificações) — usada pelas pranchas e pelo estudo das peças
 export function analisar(E: EntradaArm, laje: boolean) {
+  usarArmLaje(E.regras.lajeNegBit ?? 8, !!E.regras.lajePosLivre);
   const R = E.regras, PD = laje ? POSL : POS, avisos: string[] = [];
   const idxPav = new Map(E.pavs.map((p, i) => [p.id, i])), nomePav = new Map(E.pavs.map(p => [p.id, p.nome]));
   const espPar = (R.isoporAlt ?? 0.09) + 2 * (R.capeamento ?? 0.025);
@@ -334,6 +335,7 @@ export function analisar(E: EntradaArm, laje: boolean) {
 }
 
 export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
+  usarArmLaje(E.regras.lajeNegBit ?? 8, !!E.regras.lajePosLivre);
   const { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, espPar } = analisar(E, laje);
   const pags: Pagina[] = [], linhas: LinhaAco[] = [];
   if (laje) tipos.forEach((t, i) => { for (const rf of t.a.ref ?? []) if (!rf.ok) avisos.push(`${pref}-${String(i + 1).padStart(2, '0')} (${t.g.map(cod).join(', ')}): parede de cima ${rf.modo === 'longo' ? 'ao longo do vão' : 'atravessando'} com ${br(rf.q, 1)} kN/m — ${rf.txt}`); });
@@ -372,7 +374,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
     N.forEach((s, i) => F.t(15, 254 - i * 6.2, `${i + 1}. ${s}`, 6.4));
     let y = 254 - N.length * 6.2 - 8;
     F.t(15, y, 'HIPÓTESES DE CÁLCULO (NBR 6118 / NBR 9062 / NBR 6120)', 8, { bold: true }); y -= 7;
-    for (const s of [`Concreto fck 30 MPa (γc 1,4) · aço CA-50/CA-60 (γs 1,15) · ações γf ${br(GF, 1)} · revestimento ${br(G_REV, 1)} kN/m² · sobrecarga ${br(Q_USO, 1)} kN/m².`,
+    for (const s of [`Concreto fck 30 MPa (γc 1,4) · aço CA-50/CA-60 (γs 1,15) · ações γf ${br(GF, 1)} · revestimento ${br(R.revPiso ?? G_REV, 1)} kN/m² · sobrecarga ${br(Q_USO, 1)} kN/m²${(R.cobertura ?? 0) > 0 ? ` · cobertura: telhado ${br(R.cobertura ?? 0, 1)} + manutenção ${br(R.qCobertura ?? 1, 1)} kN/m²` : ''}${(R.revParede ?? 0) > 0 ? ` · revestimento das paredes ${br(R.revParede ?? 0, 1)} kN/m²` : ''}.`,
       laje ? 'Laje: painel biapoiado, vão = comprimento do painel, seção I por nervura (15 cm); flecha na combinação quase permanente com fluência (L/250).' : 'Parede: compressão com redução simplificada de 0,6 (esbeltez/excentricidade) e carga dos pavimentos de cima (paredes + lajes).',
       `Ancoragem: lb ø4,2 = ${br(lb(4.2, 60) / 10, 0)} cm · ø6,3 = ${br(lb(6.3) / 10, 0)} cm · ø8,0 = ${br(lb(8) / 10, 0)} cm · ø10,0 = ${br(lb(10) / 10, 0)} cm (boa aderência).`,
       'Paredes do pavimento de cima apoiadas na laje: reforço com treliça na posição indicada (e faixa maciça quando indicada no projeto).']) { F.t(15, y, s, 6.2); y -= 6; }

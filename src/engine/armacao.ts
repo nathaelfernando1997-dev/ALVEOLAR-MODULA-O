@@ -509,16 +509,23 @@ export const kgmDe = (k: string, laje: boolean, tg: string, pos?: number) => fam
 export const kgRel = (rel: Relacao, laje: boolean, tg: string, pos?: number) => rel.reduce((s, [k, L, fi]) => s + L.reduce((t, [c, q]) => t + c / 100 * q * kgmDe(fi ?? k, laje, tg, pos), 0), 0);
 // positivo da laje: o menor entre ø6,3, ø8,0 e ø10,0 que passa na verificação (flexão, flecha, cortante e ancoragem)
 export const BITS_POS = [6.3, 8, 10];
+// opções da armação das lajes (aba Regras): bitola do ferro de cima (negativo e bordas) e positivo livre na laje contínua
+export const ARM_LAJE = { neg: 8, posLivre: false };
+export function usarArmLaje(neg = 8, posLivre = false) {
+  ARM_LAJE.neg = neg; ARM_LAJE.posLivre = posLivre; const t = String(neg).replace('.', ',');
+  POSL.VS1 = [neg, `Vertical superior: negativo ø${t} nas pontas (L/4) ou corrido sob parede de cima`];
+  POSL.VS2 = [neg, `Vertical superior: borda, 2 ø${t} em cada lateral`];
+}
 // ferro de cima que passa sobre o apoio do meio: negativo ø8 + ø5 corrido em cada nervura + 2 ø8 em cada borda + banzo de cima das treliças
 export function asSupLaje(a: PecaArm): number {
   const ai = a.apoiosInt ?? []; if (!ai.length) return 0;
   const sob = (b: Barra) => ai.every(y => Math.min(b.y0, b.y1) <= y + 1e-6 && Math.max(b.y0, b.y1) >= y - 1e-6);
-  const bit: Record<string, number> = { VS1: 0.503, VS2: 0.503, VS3: 0.196 };
+  const bit: Record<string, number> = { VS1: AS[String(POSL.VS1[0])], VS2: AS[String(POSL.VS2[0])], VS3: 0.196 };
   return a.bars.filter(b => bit[b.f] && Math.abs(b.x1 - b.x0) < 1e-6 && sob(b)).reduce((s, b) => s + bit[b.f], 0) + (a.AsTrelSup ?? 0);
 }
 export function escolherPositivo(a: PecaArm, esp: number, apoio = 0.06, bal: [number, number] = [0, 0]): { bit: number; ok: boolean } {
   const nn = new Set(a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => Math.round(b.x0 * 1000))).size, Lc = a.Hx(0);
   // laje contínua (passa por cima de viga/parede): positivo no mínimo ø8 — segurança se o apoio do meio ceder
-  for (const bit of BITS_POS.filter(b => !(a.apoiosInt ?? []).length || b >= 8)) { const c = verLaje(Lc, a.L, nn, esp, bit, apoio, bal, a.apoiosInt ?? [], asSupLaje(a), a.AsTrelInf ?? 0); if (c.ok_As && c.ok_f && c.ok_V && c.ok_anc && c.ok_neg) return { bit, ok: true }; }
+  for (const bit of BITS_POS.filter(b => ARM_LAJE.posLivre || !(a.apoiosInt ?? []).length || b >= 8)) { const c = verLaje(Lc, a.L, nn, esp, bit, apoio, bal, a.apoiosInt ?? [], asSupLaje(a), a.AsTrelInf ?? 0); if (c.ok_As && c.ok_f && c.ok_V && c.ok_anc && c.ok_neg) return { bit, ok: true }; }
   return { bit: BITS_POS[BITS_POS.length - 1], ok: false };
 }
