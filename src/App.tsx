@@ -26,6 +26,8 @@ import { canaletaBase, CANALETA } from './engine/canaleta.ts';
 import type { CargaPav } from './engine/cargasFund.ts';
 import { modeloParede } from './engine/modeloParede.ts';
 import { ZoomSvg, alternarPainel } from './Zoom.tsx';
+import { EstudoPecas } from './EstudoPecas.tsx';
+import type { EntradaArm } from './engine/pranchasArm.ts';
 import { plantaPortal } from './engine/portal.ts';
 import * as db from './db.ts';
 import { pastaDe, configValida } from './db.ts';
@@ -36,7 +38,7 @@ import qrcode from 'qrcode-generator';
 import { escurecerDxf } from './engine/cores.ts';
 import type { Projeto, Config, Pasta } from './db.ts';
 
-type Aba = 'arquivo' | 'pavimentos' | 'esquadrias' | 'regras' | 'modulacao' | 'lajes' | 'vigas' | 'cortes' | 'impressao' | 'fundacao' | 'orcamento' | 'acompanhamento' | 'v3d' | 'compat';
+type Aba = 'arquivo' | 'pavimentos' | 'esquadrias' | 'regras' | 'modulacao' | 'lajes' | 'vigas' | 'cortes' | 'impressao' | 'fundacao' | 'orcamento' | 'acompanhamento' | 'v3d' | 'compat' | 'estudo';
 const br = (v: number, n = 2) => v.toFixed(n).replace('.', ',');
 // mesma planta em DWG (converte o DXF gerado)
 const baixarDwg = async (nome: string, dxf: string) => {
@@ -680,6 +682,12 @@ export default function App() {
     }
     return null;
   }, [ativos, calc, regras, aj, projNome, nome, espParede3d]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // estudo das peças: mesma entrada da armação, só o pavimento escolhido (as cargas de cima contam todos)
+  const montarEstudo = useCallback((pav: string): EntradaArm => {
+    const sg = siglas(ativos), trelBorda16 = aj.arm?.trelBorda16 ?? true;
+    return { obra: projNome || nome, resp: '', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })), ps: calc.ps.filter(p => p.pav === pav), pl: calc.pl.filter(p => p.pav === pav), vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
+      espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts, calc.vigas, aj.paredeInteira), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado: true, trelBorda16, revisao: aj.arm?.revisao };
+  }, [ativos, calc, regras, aj, projNome, nome]);
   const props3d = useMemo(() => ({ info: info3d, fund: fund3d, pavs: ativosT, desloc: desloc3d, ps: calc.ps, pl: calc.pl, espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, espParede: espParede3d, sg: siglas(ativos), pilares: aj.pilares, vigas: calc.vigas.filter(v => v.tipo !== 'trelica' && aj.vigaSecao?.[v.id]).map(v => { const s = aj.vigaSecao?.[v.id]; return { pav: v.pav, nome: s?.nome || `V${v.n}`, o: v.o, c: v.c, a: v.ini ?? v.a, b: v.fim ?? v.b, larg: s?.larg ?? regras.vigaLargura ?? 0.15, alt: s?.alt ?? v.altura ?? regras.vigaAltura ?? 0.3, abaixo: s?.abaixo }; }), peLaje: (p: PainelLaje) => { const v = aj.peAmb?.[p.amb]; return v != null && p.pav === ativosT[0]?.id ? v - (ativosT[0].baseAcima ?? 0) : v; } }),
     [ativos, ativosT, fund3d, info3d, desloc3d, calc, aj, regras.lajeEsp, espParede3d]);   // imprimir só estes pavimentos (vazio = todos)
   const [soEtq, setSoEtq] = useState('');   // imprimir só estas etiquetas (códigos separados por vírgula, espaço ou linha)
@@ -762,7 +770,7 @@ export default function App() {
       montadas={Object.values(montagem).filter(m => m.status === 'montada').length} total={prod?.pecas.length ?? 0}
       sair={() => { setQrAtivo(false); history.replaceState(null, '', location.pathname); }} />;
   }
-  const tabs: [Aba, string][] = [['arquivo', '1. Arquivo'], ['pavimentos', '2. Desenhos'], ['esquadrias', '3. Portas e janelas'], ['regras', '4. Regras'], ['modulacao', '5. Paredes'], ['lajes', '6. Lajes'], ['vigas', '7. Vigas'], ['cortes', '8. Cortes'], ['impressao', '9. Impressão e arquivos'], ['fundacao', '10. Fundação'], ['orcamento', '11. Orçamento'], ['acompanhamento', '12. Produção e obra'], ['v3d', '13. Ver em 3D'], ['compat', '14. Compatibilização']];
+  const tabs: [Aba, string][] = [['arquivo', '1. Arquivo'], ['pavimentos', '2. Desenhos'], ['esquadrias', '3. Portas e janelas'], ['regras', '4. Regras'], ['modulacao', '5. Paredes'], ['lajes', '6. Lajes'], ['vigas', '7. Vigas'], ['cortes', '8. Cortes'], ['impressao', '9. Impressão e arquivos'], ['fundacao', '10. Fundação'], ['orcamento', '11. Orçamento'], ['acompanhamento', '12. Produção e obra'], ['v3d', '13. Ver em 3D'], ['compat', '14. Compatibilização'], ['estudo', '15. Estudo das peças']];
   const erros = avisos.filter(a => a.nivel === 'erro').length;
   return (
     <div className="app">
@@ -1563,6 +1571,7 @@ export default function App() {
           <Orcamento linhas={orcamentoAreas(ativos, calc.ts, calc.pl).map((l, i) => ({ ...l, paredes: l.paredes + calc.orcExtra.filter(x => x.pav === ativos[i].id).reduce((s, x) => s + x.area, 0) }))} ativos={ativos} pl={calc.pl} areaPav={calc.areaPav} regras={regras} setRegras={setRegras} nome={projNome || nome} />
           </>
         )}
+        {aba === 'estudo' && (ativos.length ? <EstudoPecas pavs={ativos.map(p => ({ id: p.id, nome: p.nome }))} montar={montarEstudo} /> : <section className="card"><p>Abra um projeto com as plantas marcadas.</p></section>)}
         {aba === 'compat' && <Suspense fallback={<p>Carregando…</p>}><Compat3D projId={projId} projNome={projNome || nome.replace(/\.(dxf|dwg|pdf|json)$/i, '')} /></Suspense>}
         {aba === 'v3d' && leitura && (
           <section className="card card-3d">

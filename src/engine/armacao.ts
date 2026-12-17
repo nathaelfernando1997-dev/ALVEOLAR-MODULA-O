@@ -14,7 +14,8 @@ export interface Barra { f: string; x0: number; y0: number; x1: number; y1: numb
 export interface Vao { x0: number; x1: number; y0: number; y1: number; porta: boolean; tag: string }
 export interface Trel { n: number; vert: boolean; pos: number; i0: number; i1: number; tipo: string; borda?: boolean }
 // reforço da laje embaixo de parede do pavimento de cima (sem parede embaixo): faixa maciça (sem isopor) + ferro extra embaixo
-export interface Reforco { modo: 'longo' | 'atravessa'; pos: number; i0: number; i1: number; faixa: number; n: number; bit: number; porNerv: boolean; q: number; Md: number; Vd: number; ok: boolean; macico: boolean; txt: string; Mneg?: number; Rap?: number }
+export interface Reforco { modo: 'longo' | 'atravessa'; pos: number; i0: number; i1: number; faixa: number; n: number; bit: number; porNerv: boolean; q: number; Md: number; Vd: number; ok: boolean; macico: boolean; txt: string; Mneg?: number; Rap?: number;
+  est?: { Pk: [number, number][]; gF: number; qF: number; As: number; AsT: number; Asn: number; AsnT: number; VRd: number; fl: number; flim: number; Mlim: number } }   // detalhes da faixa (estudo das peças)
 export interface PecaArm { L: number; Hx: (x: number) => number; ab: Vao[]; slots: [number, number][]; zon: [number, number][]; bars: Barra[]; sobParede: number[]; T: Trel[]; esp: number; ref?: Reforco[]; bitPos?: number; bal?: [number, number]; apoiosInt?: number[]; AsTrelSup?: number; AsTrelInf?: number }   // bitPos: positivo (L1 e L4) escolhido pela verificação
 export interface VigaTrel { id: string; pav: string; o: 'H' | 'V'; c: number; a: number; b: number; n?: number }
 
@@ -327,6 +328,7 @@ export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number,
       const fl = f * (1 + ALFA_F), flim = Lf * 100 / 250, okF = fl <= flim;
       const ok = kmdOk && okV && n <= nMax && nN <= nMax && okF;
       const rf: Reforco = { modo: 'longo', pos: t.pos, i0: a0, i1: a1, faixa: fx, n, bit, porNerv: false, q, Md: Math.max(Md, Mn), Vd, ok, macico: false, Mneg: Mn,
+        est: { Pk, gF, qF, As, AsT, Asn, AsnT: AsnTem + nN * AREA['10'], VRd: vrd(fx * 100, AsT) + vsw, fl, flim, Mlim: 0.25 * fx * 100 * d * d * fcdc / 100 },
         txt: ok ? `${ai.length ? 'CONTÍNUA: ' : ''}faixa maciça de ${Math.round(fx * 100)} cm (sem isopor) + ${n} ø${String(bit).replace('.', ',')} embaixo${nN ? ` + ${nN} ø10 em cima sobre o apoio do meio (M- ${br1(Mn)} kN.m)` : ''} · flecha ${br2(fl)} <= ${br2(flim)} cm${vp ? ' · parede de cima apoiada nas pontas (viga-parede)' : ''}`
           : `NÃO RESOLVE NA LAJE: ${!kmdOk ? 'momento' : !okV ? 'cortante' : !okF ? `flecha ${br2(fl)} > ${br2(flim)} cm` : 'ferro não cabe'} mesmo com o painel todo maciço — prever viga ou parede embaixo` };
       ult = rf; if (ok) { esc = rf; break; }
@@ -343,10 +345,11 @@ const PSI2 = 0.3, ALFA_F = 1.32, FCJ = 15;
 const fcd = FCK / GC / 10, fyd50 = 50 / GS, fyd60 = 60 / GS, fctm = 0.3 * FCK ** (2 / 3) / 10, fctd = 0.7 * fctm / GC;
 const Eci = 5600 * Math.sqrt(FCK) / 10, Ecs = (0.8 + 0.2 * FCK / 80) * Eci, fbd = 2.25 * fctd;
 const AS: Record<string, number> = { '4.2': 0.139, '5': 0.196, '6.3': 0.312, '8': 0.503, '10': 0.785, '12.5': 1.227 };
-function secao(esp = 14, b = 15, cap = 2.5, bw = 3) {
+export function secao(esp = 14, b = 15, cap = 2.5, bw = 3) {
   const hw = esp - 2 * cap, y = esp / 2;
   return { A: 2 * b * cap + bw * hw, y, I: 2 * (b * cap ** 3 / 12 + b * cap * (y - cap / 2) ** 2) + bw * hw ** 3 / 12 };
 }
+export const MAT = { FCK, Ecs, fctm, fcd, fyd50, PSI2, ALFA_F };   // materiais e coeficientes usados nas verificações (estudo das peças)
 export const pp = (esp = 0.14, il = 0.12, ia = 0.09, ie = 0.03) => (esp - il / (il + ie) * ia) * 25;   // kN/m² descontando o isopor
 export const lb = (phi: number, aco = 50) => phi / 4 * ((aco === 50 ? fyd50 : fyd60) * 10) / (fbd * 10);   // mm
 // bal: balanço em cada ponta (laje que passa da parede, ex.: beiral) — L é o comprimento do painel; o vão é entre as paredes

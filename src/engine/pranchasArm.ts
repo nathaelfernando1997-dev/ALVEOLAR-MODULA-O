@@ -260,7 +260,8 @@ function tabela(F: Folha, rel: Relacao, qtd: number, X0: number, Ytop: number, l
   return { y, kgT };
 }
 
-export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
+// análise das peças (tipos, armação e verificações) — usada pelas pranchas e pelo estudo das peças
+export function analisar(E: EntradaArm, laje: boolean) {
   const R = E.regras, PD = laje ? POSL : POS, avisos: string[] = [];
   const idxPav = new Map(E.pavs.map((p, i) => [p.id, i])), nomePav = new Map(E.pavs.map(p => [p.id, p.nome]));
   const espPar = (R.isoporAlt ?? 0.09) + 2 * (R.capeamento ?? 0.025);
@@ -308,18 +309,23 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
   }
   const tipos = [...grupos.values()], pref = laje ? 'LJ' : 'PA', NT = tipos.length, TOTAL = 2 * NT + 3;   // 2 folhas por tipo: jogo inferior (VI · HI) e jogo superior (VS · HS)
   const cod = (p: Painel | PainelLaje) => laje ? E.codL(p as PainelLaje) : E.codP(p as Painel);
-  const pags: Pagina[] = [], linhas: LinhaAco[] = [];
   // verificações por tipo
   const ver = tipos.map(t => {
     const L = t.a.L, Lc = t.a.Hx(0);
     if (laje) {
       const nn = new Set(t.a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => Math.round(b.x0 * 1000))).size, c = verLaje(Lc, L, nn, t.esp, t.a.bitPos ?? PD.VI[0], R.lajeApoio ?? 0.06, t.a.bal, t.a.apoiosInt ?? [], asSupLaje(t.a), t.a.AsTrelInf ?? 0), mh = manuseio(Lc * 0.6, t.esp), cont = (t.a.apoiosInt ?? []).length > 0;
-      return { ok: c.ok_As && c.ok_f && c.ok_V && c.ok_anc && c.ok_neg && mh.ok, txt: `${cont ? `CONTÍNUA (apoio no meio a ${(t.a.apoiosInt ?? []).map(v => br(v)).join(' e ')} m: faixa maciça de 20 cm sem isopor) · M- ${br(c.Mneg)} kN.m · As cima ${br(c.Asn_nec)} <= ${br(c.Asn_ef)} cm² (com treliças) · ` : ''}Md ${br(c.Md)} kN.m · As ${br(c.As_nec)} <= ${br(c.As_ef)} cm² · flecha ${br(c.f)} <= ${br(c.flim)} cm · Vd ${br(c.Vd)} <= ${br(c.VRd)} kN/nerv. · ancoragem ${br(c.ancor_disp / 10, 1)} >= ${br(c.lb_min / 10, 0)} cm · içamento ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
+      return { c, mh, ok: c.ok_As && c.ok_f && c.ok_V && c.ok_anc && c.ok_neg && mh.ok, txt: `${cont ? `CONTÍNUA (apoio no meio a ${(t.a.apoiosInt ?? []).map(v => br(v)).join(' e ')} m: faixa maciça de 20 cm sem isopor) · M- ${br(c.Mneg)} kN.m · As cima ${br(c.Asn_nec)} <= ${br(c.Asn_ef)} cm² (com treliças) · ` : ''}Md ${br(c.Md)} kN.m · As ${br(c.As_nec)} <= ${br(c.As_ef)} cm² · flecha ${br(c.f)} <= ${br(c.flim)} cm · Vd ${br(c.Vd)} <= ${br(c.VRd)} kN/nerv. · ancoragem ${br(c.ancor_disp / 10, 1)} >= ${br(c.lb_min / 10, 0)} cm · içamento ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
     }
     const pvi = Math.min(...t.g.map(q => idxPav.get(q.pav) ?? 0)), trav = t.g.map(q => E.travamento?.(q as Painel) ?? null).sort((p, q) => betaParede(Lc, q) - betaParede(Lc, p))[0];   // a peça do tipo menos travada
     const c = verParede(Lc, t.esp, cargaParede(pvi, Lc), trav), mh = manuseio(Lc, t.esp, t.alc.some(p => p[2] === 0) ? 0.21 * Lc : 0);
-    return { ok: c.ok_lam && c.ok_N && mh.ok, txt: `esbeltez ${br(c.lam, 0)} <= 86 (le = ${br(c.beta, 2)}·H${trav?.n ? `, travada em ${trav.n} borda${trav.n > 1 ? 's' : ''}, L = ${br(trav.L)} m` : ''}) · Nd ${br(c.Nd, 0)} <= NRd ${br(c.NRd, 0)} kN/m · desforma ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
+    return { cp: c, mh, carga: cargaParede(pvi, Lc), trav, ok: c.ok_lam && c.ok_N && mh.ok, txt: `esbeltez ${br(c.lam, 0)} <= 86 (le = ${br(c.beta, 2)}·H${trav?.n ? `, travada em ${trav.n} borda${trav.n > 1 ? 's' : ''}, L = ${br(trav.L)} m` : ''}) · Nd ${br(c.Nd, 0)} <= NRd ${br(c.NRd, 0)} kN/m · desforma ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
   });
+  return { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, cargaLinha, cargaParede, espPar };
+}
+
+export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
+  const { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, espPar } = analisar(E, laje);
+  const pags: Pagina[] = [], linhas: LinhaAco[] = [];
   if (laje) tipos.forEach((t, i) => { for (const rf of t.a.ref ?? []) if (!rf.ok) avisos.push(`${pref}-${String(i + 1).padStart(2, '0')} (${t.g.map(cod).join(', ')}): parede de cima ${rf.modo === 'longo' ? 'ao longo do vão' : 'atravessando'} com ${br(rf.q, 1)} kN/m — ${rf.txt}`); });
   tipos.forEach((t, i) => { if (!ver[i].ok) avisos.push(`${pref}-${String(i + 1).padStart(2, '0')}: verificação não atendida (${ver[i].txt})`); if (t.kg * COEF_ICA / t.ntrab > ALCA_CAP) avisos.push(`${pref}-${String(i + 1).padStart(2, '0')}: peso por alça acima do limite`); });
   // ---- folha 01: capa / notas ----
