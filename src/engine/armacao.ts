@@ -393,7 +393,7 @@ export function verLaje(Lp: number, W: number, nNerv: number, esp: number, bitPo
     const VRd = 0.25 * fctd * k * (1.2 + 40 * rho) * 3 * d + nT * (2 * 0.139 / 20) * 0.9 * d * fyd60 * Math.SQRT2 / nfx;
     const lbn = Math.max(0.3 * lb(bitPos), 10 * bitPos, 100), disp = (apoio - 0.025) * 1000 + (esp - 0.05) * 1000;
     return { Md: c.Mpos, As_nec, As_ef, As_min, ok_As: As_ef >= Math.max(As_nec, As_min), f, flim, ok_f: f <= flim, Vd: Vd1, VRd, ok_V: Vd1 <= VRd, lb_min: lbn, ancor_disp: disp, ok_anc: disp >= lbn,
-      Mneg: c.Mneg, Asn_nec, Asn_ef: AsSup, ok_neg: AsSup >= Asn_nec };
+      Mneg: c.Mneg, Asn_nec: Math.max(Asn_nec, As_min), Asn_ef: AsSup, ok_neg: AsSup >= Math.max(Asn_nec, As_min) };   // NBR 6118 tab. 19.1: negativo ≥ ρmin
   }
   return verLajeBi(Lp, W, nNerv, esp, bitPos, apoio, bal);
 }

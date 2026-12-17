@@ -262,8 +262,15 @@ function tabela(F: Folha, rel: Relacao, qtd: number, X0: number, Ytop: number, l
 }
 
 // análise das peças (tipos, armação e verificações) — usada pelas pranchas e pelo estudo das peças
+// ferro de cima da laje pela norma: tenta ø6,3 e só passa para ø8 se algum negativo não atender (NBR 6118); a bitola fixa da aba Regras manda
 export function analisar(E: EntradaArm, laje: boolean) {
-  usarArmLaje(E.regras.lajeNegBit ?? 8, !!E.regras.lajePosLivre);
+  const fixo = E.regras.lajeNegBit;
+  if (!laje || fixo) return analisar0(E, laje, fixo ?? 8);
+  const r = analisar0(E, laje, 6.3);
+  return r.ver.some(v => (v as { c?: { ok_neg: boolean } }).c?.ok_neg === false) ? analisar0(E, laje, 8) : r;
+}
+function analisar0(E: EntradaArm, laje: boolean, neg: number) {
+  usarArmLaje(neg, E.regras.lajePosLivre ?? true);
   const R = E.regras, PD = laje ? POSL : POS, avisos: string[] = [];
   const idxPav = new Map(E.pavs.map((p, i) => [p.id, i])), nomePav = new Map(E.pavs.map(p => [p.id, p.nome]));
   const espPar = (R.isoporAlt ?? 0.09) + 2 * (R.capeamento ?? 0.025);
@@ -335,7 +342,6 @@ export function analisar(E: EntradaArm, laje: boolean) {
 }
 
 export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
-  usarArmLaje(E.regras.lajeNegBit ?? 8, !!E.regras.lajePosLivre);
   const { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, espPar } = analisar(E, laje);
   const pags: Pagina[] = [], linhas: LinhaAco[] = [];
   if (laje) tipos.forEach((t, i) => { for (const rf of t.a.ref ?? []) if (!rf.ok) avisos.push(`${pref}-${String(i + 1).padStart(2, '0')} (${t.g.map(cod).join(', ')}): parede de cima ${rf.modo === 'longo' ? 'ao longo do vão' : 'atravessando'} com ${br(rf.q, 1)} kN/m — ${rf.txt}`); });
