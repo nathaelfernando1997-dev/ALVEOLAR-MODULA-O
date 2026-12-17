@@ -57,7 +57,7 @@ function Tabela({ linhas }: { linhas: Linha[] }) {
     <thead><tr><th style={{ textAlign: 'left' }}>Verificação</th><th>Solicitante</th><th>Resistente / limite</th><th style={{ width: 170 }}>Aproveitamento</th><th>Situação</th></tr></thead>
     <tbody>{linhas.map((l, k) => { const r = aprov(l); return <tr key={k}>
       <td>{l.nome}{l.obs && <div style={{ fontSize: 11, color: '#666' }}>{l.obs}</div>}</td>
-      <td style={{ textAlign: 'center' }}>{br(l.sol, l.un === 'kg' || l.un === '' ? 0 : 2)} {l.un}</td><td style={{ textAlign: 'center' }}>{br(l.res, l.un === 'kg' || l.un === '' ? 0 : 2)} {l.un}</td>
+      <td style={{ textAlign: 'center' }}>{br(l.sol, l.un === 'kg' ? 0 : l.un === '' && l.res > 1 ? 0 : 2)} {l.un}</td><td style={{ textAlign: 'center' }}>{br(l.res, l.un === 'kg' ? 0 : l.un === '' && l.res > 1 ? 0 : 2)} {l.un}</td>
       <td><div style={{ background: '#eceff1', borderRadius: 4, height: 12, position: 'relative' }}><div style={{ width: `${Math.min(100, r * 100)}%`, background: corAprov(r), height: 12, borderRadius: 4 }} /></div><small>{br(r * 100, 1)} %</small></td>
       <td style={{ textAlign: 'center', fontWeight: 700, color: l.ok ? '#2e7d32' : '#c62828' }}>{l.ok ? 'OK' : 'NÃO PASSA'}</td></tr>; })}</tbody>
   </table>;
@@ -115,6 +115,7 @@ export function EstudoPecas({ montar, pavs }: { montar: (pav: string) => Entrada
   const [sel, setSel] = useState<string>('');
   const [vp, setVp] = useState(true);
   const lista = useMemo(() => { try { const E = montar(pav); return estudarPecas(vp ? E : { ...E, regras: { ...E.regras, paredeVigaParede: false } }); } catch (e) { console.error(e); return []; } }, [montar, pav, vp]);
+  (globalThis as any).__estudo = lista;
   const itens = lista.filter(e => e.kind === kind), atual = itens.find(e => e.codigo === sel) ?? itens[0];
   return <section className="card">
     <h3>Estudo das peças</h3>

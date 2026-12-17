@@ -2,7 +2,7 @@
 // lajes — cargas, momento, cortante, deformada, flecha imediata/diferida/total, aproveitamento;
 // paredes — carga que desce, esbeltez, compressão; içamento — peso, centro de gravidade, alças, desforma.
 import { analisar, type EntradaArm } from './pranchasArm.ts';
-import { continuaP, secao, pp, GF, MAT, ALCA_CAP, COEF_ICA, type PecaArm } from './armacao.ts';
+import { continuaP, secao, pp, GF, MAT, ALCA_CAP, COEF_ICA, ARM_LAJE, type PecaArm } from './armacao.ts';
 import type { Painel } from './model.ts';
 import type { PainelLaje } from './lajes.ts';
 
@@ -23,6 +23,17 @@ export interface Icamento { kg: number; nAlcas: number; porAlca: number; capAlca
 export type Estudo = EstudoLaje | EstudoParede;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
+// NBR 6118: ductilidade (14.6.4.3), abertura de fissuras (17.3.3.2, tab. 13.4) e flecha de elemento que suporta parede (tab. 13.3)
+const ES = 21000, ETA1 = 2.25, PSI1 = 0.4, WK_LIM = 0.03, XD_LIM = 0.45;   // kN/cm² · nervurada · residencial · 0,3 mm (CAA II) · fck ≤ 50
+const ABAR: Record<string, number> = { '4.2': 0.139, '5': 0.196, '6.3': 0.312, '8': 0.503, '10': 0.785, '12.5': 1.227 };
+const xdDe = (As: number, b: number, d: number) => As * MAT.fyd50 / (0.68 * b * MAT.fcd) / d;   // linha neutra (bloco 0,8x · 0,85fcd) / d
+function fissura(M: number, Mr: number, As: number, b: number, d: number, phi: number, s: number) {
+  // M e Mr em kN.m; As cm²; b, d, s (espaçamento das barras) em cm; phi em mm → wk em cm (estádio II, αe = 15)
+  if (M <= Mr || As <= 0) return { wk: 0, sig: 0 };
+  const ae = 15, xII = ae * As / b * (-1 + Math.sqrt(1 + 2 * b * d / (ae * As))), III = b * xII ** 3 / 3 + ae * As * (d - xII) ** 2, sig = ae * M * 100 * (d - xII) / III;
+  const p = phi / 10, rho = (ABAR[String(phi)] ?? 0.312) / (s * Math.min(2.5 + 7.5 * p, d)), k = p / (12.5 * ETA1) * sig / ES;
+  return { wk: Math.min(k * 3 * sig / MAT.fctm, k * (4 / rho + 45)), sig };
+}
 
 // flecha da viga contínua (rigidez constante): integra a curvatura e zera nos apoios
 function deformada(xs: number[], Ms: number[], EI: number, apoios: number[]): number[] {
@@ -72,6 +83,14 @@ export function estudarPecas(E: EntradaArm): Estudo[] {
           { nome: 'Cortante da faixa (Vd ≤ VRd + treliças)', sol: F1.V, res: e.VRd, un: 'kN', ok: F1.V <= e.VRd },
           { nome: 'Flecha da faixa ≤ L/250 (com fluência)', sol: e.fl, res: e.flim, un: 'cm', ok: e.fl <= e.flim },
         ];
+        { // faixa maciça (retangular fx × h): ductilidade, fissura (combinação frequente) e flecha com parede em cima (L/500 e 1 cm)
+          const b = r.faixa * 100, h = esp * 100, d = h - 3.5, Fq = continuaP(Lc, ai, e.gF + PSI1 * e.qF, e.Pk), Mr = 1.5 * 0.7 * MAT.fctm * (b * h * h / 6) / 100;
+          const ws = [fissura(Fq.Mpos, Mr, e.AsT, b, d, r.bit, b / Math.max(1, r.n + 1)), ...(ai.length ? [fissura(Fq.Mneg, Mr, e.AsnT, b, d, 10, b / 3)] : [])], wk = Math.max(...ws.map(w => w.wk));
+          const lim5 = Math.min(e.flim / 2, 1.0);
+          lin.push({ nome: 'Ductilidade da faixa (x/d ≤ 0,45)', sol: xdDe(e.AsT, b, d), res: XD_LIM, un: '', ok: xdDe(e.AsT, b, d) <= XD_LIM },
+            { nome: 'Abertura de fissura da faixa (wk ≤ 0,3 mm)', sol: wk * 10, res: WK_LIM * 10, un: 'mm', ok: wk <= WK_LIM, obs: wk ? `estádio II · σs = ${r2(Math.max(...ws.map(w => w.sig)) * 10)} MPa` : 'não fissura (M frequente < Mr)' },
+            { nome: 'Flecha com a parede em cima ≤ L/500 e 10 mm', sol: e.fl, res: lim5, un: 'cm', ok: e.fl <= lim5, obs: 'flecha total da faixa (a favor da segurança)' });
+        }
         return { txt: r.txt, ok: r.ok, larg: r.faixa, q: r.q, Pk: e.Pk, xs: F1.xs, Md: F1.Ms, Vd: F1.Vs, R: F1.R, linhas: lin };
       });
       const ELU = continuaP(Lc, ai, GF * (g + q) * W, P.map(([x, F]) => [x, GF * F]));
@@ -95,6 +114,18 @@ export function estudarPecas(E: EntradaArm): Estudo[] {
         { nome: 'Flecha da sobrecarga ≤ L/350 (vibração)', sol: fq, res: limq, un: 'cm', ok: fq <= limq },
         { nome: 'Desforma / içamento (tração no concreto)', sol: mh.sigma, res: mh.lim, un: 'MPa', ok: mh.ok },
       ];
+      { // NBR 6118: ductilidade, fissuração (frequente: g + 0,4 q) e flecha depois da parede pronta (L/500 e 10 mm)
+        const h = esp * 100, bit = a.bitPos ?? 6.3, d = h - 2.5 - bit / 20, dn = h - 2.5 - ARM_LAJE.neg / 20, b = W * 100;
+        const FR = continuaP(Lc, ai, (g + PSI1 * q) * W, []), Mrk = 1.2 * 0.7 * MAT.fctm * s1.I / s1.y * nfx / 100;
+        const wp = fissura(FR.Mpos, Mrk, c.As_ef, b, d, bit, 15), wn = ai.length ? fissura(FR.Mneg, Mrk, c.Asn_ef, b, dn, ARM_LAJE.neg, 15) : { wk: 0, sig: 0 };
+        const xdp = xdDe(c.As_ef, b, d), xdn = ai.length ? xdDe(c.Asn_ef, b, dn) : 0;
+        const PP = continuaP(Lc, ai, pp(esp) * W, []), fPP = deformada(PP.xs, PP.Ms, EI, apoios), fApos = Math.max(0, fS[imax] * (1 + MAT.ALFA_F) - fPP[imax]) * 100, lim5 = Math.min(vao * 100 / 500, 1.0);
+        linhas.splice(linhas.length - 1, 0,
+          { nome: 'Ductilidade no positivo (x/d ≤ 0,45)', sol: xdp, res: XD_LIM, un: '', ok: xdp <= XD_LIM },
+          ...(ai.length ? [{ nome: 'Ductilidade no negativo (x/d ≤ 0,45)', sol: xdn, res: XD_LIM, un: '', ok: xdn <= XD_LIM }] : []),
+          { nome: 'Abertura de fissura (wk ≤ 0,3 mm, CAA II)', sol: Math.max(wp.wk, wn.wk) * 10, res: WK_LIM * 10, un: 'mm', ok: Math.max(wp.wk, wn.wk) <= WK_LIM, obs: wp.wk || wn.wk ? `estádio II · σs = ${r2(Math.max(wp.sig, wn.sig) * 10)} MPa` : `não fissura: M frequente ${r2(Math.max(FR.Mpos, FR.Mneg))} < Mr ${r2(Mrk)} kN.m` },
+          { nome: 'Flecha depois da parede pronta ≤ L/500 e 10 mm', sol: fApos, res: lim5, un: 'cm', ok: fApos <= lim5, obs: 'total menos a imediata do peso próprio' });
+      }
       const ic = icamento(a, t.kg, t.alc, t.ntrab, mh.sigma, mh.lim, true, esp);
       linhas.push({ nome: 'Peso por alça (com coef. dinâmico)', sol: ic.porAlca, res: ic.capAlca, un: 'kg', ok: ic.porAlca <= ic.capAlca });
       out.push({ kind: 'laje', codigo: `${A.pref}-${String(i + 1).padStart(2, '0')}`, pav: t.g[0].pav, tipo: `${A.pref}-${String(i + 1).padStart(2, '0')}`, pecas: t.g.map(p => E.codL(p as PainelLaje)),
