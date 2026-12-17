@@ -2,7 +2,7 @@
 // lajes — cargas, momento, cortante, deformada, flecha imediata/diferida/total, aproveitamento;
 // paredes — carga que desce, esbeltez, compressão; içamento — peso, centro de gravidade, alças, desforma.
 import { analisar, type EntradaArm } from './pranchasArm.ts';
-import { continuaP, secao, pp, G_REV, Q_USO, GF, MAT, ALCA_CAP, COEF_ICA, type PecaArm } from './armacao.ts';
+import { continuaP, secao, pp, GF, MAT, ALCA_CAP, COEF_ICA, type PecaArm } from './armacao.ts';
 import type { Painel } from './model.ts';
 import type { PainelLaje } from './lajes.ts';
 
@@ -59,7 +59,7 @@ export function estudarPecas(E: EntradaArm): Estudo[] {
     const A = analisar({ ...E, ps: [] }, true);
     A.tipos.forEach((t, i) => {
       const a = t.a, W = a.L, Lc = a.Hx(0), esp = t.esp, ai = a.apoiosInt ?? [], v = A.ver[i] as any, c = v.c, mh = v.mh;
-      const g = pp(esp) + G_REV, q = Q_USO, apoios = [0, ...ai, Lc];
+      const cl = A.cargasDaLaje(t.g[0].pav), g = pp(esp) + cl.rev, q = cl.q, apoios = [0, ...ai, Lc];
       const cargas: Carga[] = [{ tipo: 'dist', x0: 0, x1: Lc, F: (g + q) * W, txt: `peso próprio + piso ${(g).toFixed(2).replace('.', ',')} kN/m² · uso ${q.toFixed(2).replace('.', ',')} kN/m² (× ${W.toFixed(2).replace('.', ',')} m)` }];
       const P: [number, number][] = [];
       // faixas maciças embaixo das paredes de cima: modelo próprio (a parede apoia na faixa)

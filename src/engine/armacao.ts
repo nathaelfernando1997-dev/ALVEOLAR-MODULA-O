@@ -253,7 +253,7 @@ export function reforcosCont(T: Trel[], Lc: number, W: number, esp: number, q: n
   const vrd = (bcm: number, As: number) => 0.25 * fctd * Math.abs(1.6 - d / 100) * (1.2 + 40 * Math.min(0.02, As / (bcm * d))) * bcm * d;
   const at = T.filter(t => !t.vert), lo = T.filter(t => t.vert);
   const P: [number, number][] = at.map(t => [Math.min(Math.max(t.pos, 0.05), Lc - 0.05), GF * q * Math.min(W, t.i1 - t.i0) / W]);
-  const w = GF * (pp(esp) + G_REV + Q_USO), c = continuaP(Lc, ai, w, P);
+  const w = GF * (pp(esp) + CARGA.rev + CARGA.q), c = continuaP(Lc, ai, w, P);
   const cq = continuaP(Lc, ai, 0, P.map(([p, F]) => [p, F / GF]));   // só as paredes, característico: carga na viga do meio
   // positivo (só a parte das paredes; o peso próprio já está no positivo da laje)
   const cw = continuaP(Lc, ai, 0, P), Mp = cw.Mpos, As = Mp * 100 / (fyd50 * 0.85 * d), asExist = nm * 0.312, falta = Math.max(0, As - asExist);
@@ -297,7 +297,7 @@ export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number,
     let esc: Reforco | null = null, ult: Reforco | null = null;
     for (let fx = 0.2; fx <= W + 1e-6; fx = Math.round((fx + 0.1) * 100) / 100) {
       // peso da faixa maciça + revestimento + uso (por metro de faixa)
-      const gF = (esp * 25 + G_REV) * fx, qF = Q_USO * fx;
+      const gF = (esp * 25 + CARGA.rev) * fx, qF = CARGA.q * fx;
       const c = continuaP(Lc, ai, GF * (gF + qF), Pk.map(([x, P]) => [x, GF * P]));
       const Md = c.Mpos, Mn = c.Mneg, Vd = c.V;
       const kmdOk = Math.max(Md, Mn) * 100 <= 0.25 * fx * 100 * d * d * fcdc;
@@ -341,6 +341,9 @@ export function reforcosLongoCont(T: Trel[], Lc: number, W: number, esp: number,
 // ---------- verificações ----------
 const FCK = 30, GC = 1.4, GS = 1.15;
 export const GF = 1.4, Q_USO = 1.5, G_REV = 1.0;
+// cargas da laje em análise (kN/m²): revestimento e uso — mudam por pavimento (piso comum ou cobertura com telhado)
+export const CARGA = { rev: G_REV, q: Q_USO };
+export function usarCargas(rev = G_REV, q = Q_USO) { CARGA.rev = rev; CARGA.q = q; }
 const PSI2 = 0.3, ALFA_F = 1.32, FCJ = 15;
 const fcd = FCK / GC / 10, fyd50 = 50 / GS, fyd60 = 60 / GS, fctm = 0.3 * FCK ** (2 / 3) / 10, fctd = 0.7 * fctm / GC;
 const Eci = 5600 * Math.sqrt(FCK) / 10, Ecs = (0.8 + 0.2 * FCK / 80) * Eci, fbd = 2.25 * fctd;
@@ -374,13 +377,13 @@ export function continua(L: number, ai: number[], w: number) {
 export function verLaje(Lp: number, W: number, nNerv: number, esp: number, bitPos = 6.3, apoio = 0.06, bal: [number, number] = [0, 0],
   ai: number[] = [], AsSup = 0, AsTrelInf = 0) {
   if (ai.length) {   // laje contínua: passa por cima de viga/parede (apoio no meio)
-    const gC = pp(esp) + G_REV, pdC = GF * (gC + Q_USO), c = continua(Lp, ai, pdC * W);
+    const gC = pp(esp) + CARGA.rev, pdC = GF * (gC + CARGA.q), c = continua(Lp, ai, pdC * W);
     const d = esp * 100 - 2.5 - bitPos / 20, b = W * 100, zz = (M: number) => { const aa = 0.85 * fcd * b * 0.8, disc = d * d - 4 * 0.4 * M * 100 / aa; return disc > 0 ? d - 0.4 * (d - Math.sqrt(disc)) / 0.8 : 0.5 * d; };
     const As_nec = c.Mpos * 100 / (fyd50 * zz(c.Mpos)), As_ef = (nNerv + 4) * AS[String(bitPos)] + AsTrelInf;
     const s1 = secao(esp * 100, 15, (esp * 100 - 9) / 2), nfx = Math.max(1, Math.round(W / 0.15)), As_min = 0.0015 * s1.A * nfx;
     const dn = esp * 100 - 2.5 - 0.4, Asn_nec = c.Mneg * 100 / (fyd50 * 0.9 * dn);
     // flecha: vão maior como biapoiado (a favor da segurança; a continuidade só diminui)
-    const Ls = c.Lmax, pq = (gC + PSI2 * Q_USO) * 0.15 / 100, Ma = pq * (Ls * 100) ** 2 / 8, Mr = 1.3 * fctm * s1.I / s1.y;
+    const Ls = c.Lmax, pq = (gC + PSI2 * CARGA.q) * 0.15 / 100, Ma = pq * (Ls * 100) ** 2 / 8, Mr = 1.3 * fctm * s1.I / s1.y;
     let Ieq = s1.I;
     if (Ma > Mr) { const ae = 210000 / (Ecs * 10), As1 = As_ef / nfx, xii = (-ae * As1 + Math.sqrt((ae * As1) ** 2 + 2 * 15 * ae * As1 * d)) / 15;
       const I2 = 15 * xii ** 3 / 3 + ae * As1 * (d - xii) ** 2; Ieq = Math.min(s1.I, (Mr / Ma) ** 3 * s1.I + (1 - (Mr / Ma) ** 3) * I2); }
@@ -395,7 +398,7 @@ export function verLaje(Lp: number, W: number, nNerv: number, esp: number, bitPo
   return verLajeBi(Lp, W, nNerv, esp, bitPos, apoio, bal);
 }
 function verLajeBi(Lp: number, W: number, nNerv: number, esp: number, bitPos = 6.3, apoio = 0.06, bal: [number, number] = [0, 0]) {
-  const gancho = esp - 0.05, g = pp(esp) + G_REV, q = Q_USO, pd = GF * (g + q);
+  const gancho = esp - 0.05, g = pp(esp) + CARGA.rev, q = CARGA.q, pd = GF * (g + q);
   const [b0, b1] = bal, L = Math.max(0.5, Lp - b0 - b1);
   // momento no meio do vão: (g+q) no vão menos o alívio dos balanços só com o peso próprio (a favor da segurança, sem sobrecarga na ponta)
   const Md = Math.max(pd * W * L ** 2 / 8 - GF * g * W * (b0 ** 2 + b1 ** 2) / 4, pd * W * L ** 2 / 8 * 0.6) * 100, Vd = pd * W * (L / 2 + Math.max(b0, b1)), d = esp * 100 - 2.5 - bitPos / 20, b = W * 100;

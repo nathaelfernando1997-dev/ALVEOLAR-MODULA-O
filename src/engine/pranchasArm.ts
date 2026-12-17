@@ -5,7 +5,7 @@ import { Folha, type Pagina } from './folhaDoc.ts';
 import {
   armarParede, armarLaje, betaParede, trelicasDoPainel, alcas, relacao, pesoPeca, verLaje, verParede, manuseio, tgDaEsp, comp, fam, bitDe, kgmDe, kgRel,
   POS, POSL, COB, ALCA_CAP, COEF_ICA, ALCA_KEY, TG_KG, pp, G_REV, Q_USO, GF, lb, type PecaArm, type Relacao, type VigaTrel,
-  escolherPositivo, asSupLaje,
+  escolherPositivo, asSupLaje, usarCargas,
 } from './armacao.ts';
 
 export interface EntradaArm {
@@ -271,6 +271,8 @@ export function analisar(E: EntradaArm, laje: boolean) {
   // carga de cada laje que desce (kN/m²): peso próprio + piso + uso; a última, se for cobertura: + telhado + sobrecarga de cobertura
   const cargaLajePav = (pid: string) => pp(espDoPav(pid)) + (pid === topo && (R.cobertura ?? 0) > 0 ? (R.cobertura ?? 0) + (R.qCobertura ?? 1.0) : (R.revPiso ?? G_REV) + Q_USO);
   const pesoParedeM2 = pp(espPar) + (R.revParede ?? 0);   // kN/m² de parede
+  const cob = (R.cobertura ?? 0) > 0, cargasDaLaje = (pid: string) => pid === topo && cob ? { rev: R.cobertura ?? 0, q: R.qCobertura ?? 1.0 } : { rev: R.revPiso ?? G_REV, q: Q_USO };
+  const usar = (pid: string) => { const c = cargasDaLaje(pid); usarCargas(c.rev, c.q); };
   const cargaParede = (i: number, H: number) => {
     const trib = Math.max(3.0, ...PLT.filter(q => (idxPav.get(q.pav) ?? 0) >= i).map(q => q.comp));
     const lajes = E.pavs.filter(p => (idxPav.get(p.id) ?? 0) >= i).reduce((s, p) => s + cargaLajePav(p.id), 0);
@@ -287,6 +289,7 @@ export function analisar(E: EntradaArm, laje: boolean) {
   const grupos = new Map<string, Tipo>();
   const vigasT = E.vigas;
   if (laje) for (const p of E.pl) {
+    usar(p.pav);
     const esp = E.espLaje(p), tg = tgDaEsp(esp), T = trelicasDoPainel(p, vigasT, tg), a = armarLaje(p, T, R, esp, E.trelBorda16 && esp >= 0.16 - 1e-6, cargaLinha(p.pav), E.apoiosLaje?.(p) ?? [],
       E.pontaApoiada ? (along: number, pos: number) => p.sentido === 'H' ? E.pontaApoiada!(p.pav, p.x0 + along, p.y0 + pos, 'H') : E.pontaApoiada!(p.pav, p.x0 + pos, p.y0 + along, 'V') : undefined,
       E.paredeApoiada ? (pos: number, i0: number, i1: number, vert = false) => {
@@ -297,7 +300,7 @@ export function analisar(E: EntradaArm, laje: boolean) {
       } : undefined);
     a.bal = E.balanco?.(p) ?? [0, 0];
     a.bitPos = escolherPositivo(a, esp, R.lajeApoio ?? 0.06, a.bal).bit;   // positivo pela verificação (ø6,3 → ø8,0 → ø10,0)
-    const k = JSON.stringify([esp, a.bitPos, (a.apoiosInt ?? []).map(v => Math.round(v * 100)), a.bal.map(v => Math.round(v * 100)), Math.round(p.larg * 100), Math.round(p.comp * 100), p.dente ?? null, a.T.map(t => [t.vert, Math.round(t.pos * 100), Math.round(t.i0 * 100), Math.round(t.i1 * 100)]).sort(), (a.ref ?? []).map(r => r.txt)]);
+    const k = JSON.stringify([cargasDaLaje(p.pav), Math.round(cargaLinha(p.pav) * 10), esp, a.bitPos, (a.apoiosInt ?? []).map(v => Math.round(v * 100)), a.bal.map(v => Math.round(v * 100)), Math.round(p.larg * 100), Math.round(p.comp * 100), p.dente ?? null, a.T.map(t => [t.vert, Math.round(t.pos * 100), Math.round(t.i0 * 100), Math.round(t.i1 * 100)]).sort(), (a.ref ?? []).map(r => r.txt)]);
     const g = grupos.get(k); if (g) { g.g.push(p); continue; }
     const area = p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0), w = pesoPeca(p.larg, p.comp, area, [], esp, R);
     const fIso = (R.isoporLarg ?? 0.12) / ((R.isoporLarg ?? 0.12) + (R.isoporEspaco ?? 0.03)) * (R.isoporAlt ?? 0.09);   // m³ de isopor por m² de laje
@@ -318,6 +321,7 @@ export function analisar(E: EntradaArm, laje: boolean) {
   const ver = tipos.map(t => {
     const L = t.a.L, Lc = t.a.Hx(0);
     if (laje) {
+      usar(t.g[0].pav);
       const nn = new Set(t.a.bars.filter(b => b.f === 'VI' && !b.borda).map(b => Math.round(b.x0 * 1000))).size, c = verLaje(Lc, L, nn, t.esp, t.a.bitPos ?? PD.VI[0], R.lajeApoio ?? 0.06, t.a.bal, t.a.apoiosInt ?? [], asSupLaje(t.a), t.a.AsTrelInf ?? 0), mh = manuseio(Lc * 0.6, t.esp), cont = (t.a.apoiosInt ?? []).length > 0;
       return { c, mh, ok: c.ok_As && c.ok_f && c.ok_V && c.ok_anc && c.ok_neg && mh.ok, txt: `${cont ? `CONTÍNUA (apoio no meio a ${(t.a.apoiosInt ?? []).map(v => br(v)).join(' e ')} m: faixa maciça de 20 cm sem isopor) · M- ${br(c.Mneg)} kN.m · As cima ${br(c.Asn_nec)} <= ${br(c.Asn_ef)} cm² (com treliças) · ` : ''}Md ${br(c.Md)} kN.m · As ${br(c.As_nec)} <= ${br(c.As_ef)} cm² · flecha ${br(c.f)} <= ${br(c.flim)} cm · Vd ${br(c.Vd)} <= ${br(c.VRd)} kN/nerv. · ancoragem ${br(c.ancor_disp / 10, 1)} >= ${br(c.lb_min / 10, 0)} cm · içamento ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
     }
@@ -325,7 +329,8 @@ export function analisar(E: EntradaArm, laje: boolean) {
     const c = verParede(Lc, t.esp, cargaParede(pvi, Lc), trav), mh = manuseio(Lc, t.esp, t.alc.some(p => p[2] === 0) ? 0.21 * Lc : 0);
     return { cp: c, mh, carga: cargaParede(pvi, Lc), trav, ok: c.ok_lam && c.ok_N && mh.ok, txt: `esbeltez ${br(c.lam, 0)} <= 86 (le = ${br(c.beta, 2)}·H${trav?.n ? `, travada em ${trav.n} borda${trav.n > 1 ? 's' : ''}, L = ${br(trav.L)} m` : ''}) · Nd ${br(c.Nd, 0)} <= NRd ${br(c.NRd, 0)} kN/m · desforma ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
   });
-  return { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, cargaLinha, cargaParede, espPar, cargaLajePav, pesoParedeM2, espDoPav, topo };
+  usarCargas();
+  return { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, cargaLinha, cargaParede, espPar, cargaLajePav, pesoParedeM2, espDoPav, topo, cargasDaLaje };
 }
 
 export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
