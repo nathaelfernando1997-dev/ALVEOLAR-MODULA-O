@@ -2,7 +2,7 @@
 // lajes — cargas, momento, cortante, deformada, flecha imediata/diferida/total, aproveitamento;
 // paredes — carga que desce, esbeltez, compressão; içamento — peso, centro de gravidade, alças, desforma.
 import { analisar, type EntradaArm } from './pranchasArm.ts';
-import { continuaP, secao, pp, GF, MAT, ALCA_CAP, COEF_ICA, ARM_LAJE, type PecaArm } from './armacao.ts';
+import { continuaP, secao, pp, GF, MAT, ALCA_CAP, COEF_ICA, ARM_LAJE, POSL, PASSO_HI, type PecaArm } from './armacao.ts';
 import type { Painel } from './model.ts';
 import type { PainelLaje } from './lajes.ts';
 
@@ -125,6 +125,10 @@ export function estudarPecas(E: EntradaArm): Estudo[] {
           ...(ai.length ? [{ nome: 'Ductilidade no negativo (x/d ≤ 0,45)', sol: xdn, res: XD_LIM, un: '', ok: xdn <= XD_LIM }] : []),
           { nome: 'Abertura de fissura (wk ≤ 0,3 mm, CAA II)', sol: Math.max(wp.wk, wn.wk) * 10, res: WK_LIM * 10, un: 'mm', ok: Math.max(wp.wk, wn.wk) <= WK_LIM, obs: wp.wk || wn.wk ? `estádio II · σs = ${r2(Math.max(wp.sig, wn.sig) * 10)} MPa` : `não fissura: M frequente ${r2(Math.max(FR.Mpos, FR.Mneg))} < Mr ${r2(Mrk)} kN.m` },
           { nome: 'Flecha depois da parede pronta ≤ L/500 e 10 mm', sol: fApos, res: lim5, un: 'cm', ok: fApos <= lim5, obs: 'total menos a imediata do peso próprio' });
+        // armadura de distribuição (tab. 19.1): ≥ 20% da principal, ≥ 0,9 cm²/m e ≥ 0,5·ρmin da capa
+        const hi = a.bars.filter(br0 => br0.f === 'HI').map(br0 => br0.y0).sort((p1, p2) => p1 - p2), sHI = hi.length > 1 ? (hi[hi.length - 1] - hi[0]) / (new Set(hi.map(v => Math.round(v * 100))).size - 1) : PASSO_HI;
+        const AsDist = ABAR[String(POSL.HI[0])] / sHI / 100 * 100, AsPrin = c.As_ef / W, req = Math.max(0.9, 0.2 * AsPrin, 0.5 * 0.0015 * 100 * ((esp * 100 - 9) / 2));
+        linhas.splice(linhas.length - 1, 0, { nome: 'Armadura de distribuição embaixo (≥ 0,9 cm²/m, ≥ 20% da principal)', sol: req, res: AsDist, un: 'cm²/m', ok: AsDist >= req - 1e-6, obs: `HI ø${String(POSL.HI[0]).replace('.', ',')} c/${Math.round(sHI * 100)} = ${r2(AsDist)} cm²/m` });
       }
       const ic = icamento(a, t.kg, t.alc, t.ntrab, mh.sigma, mh.lim, true, esp);
       linhas.push({ nome: 'Peso por alça (com coef. dinâmico)', sol: ic.porAlca, res: ic.capAlca, un: 'kg', ok: ic.porAlca <= ic.capAlca });

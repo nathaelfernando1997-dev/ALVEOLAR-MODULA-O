@@ -3,7 +3,7 @@
 // Posições pela camada (I = inferior, S = superior) e pela direção (V = vertical, no comprimento da peça; H = horizontal, atravessado):
 //  paredes (moldadas deitadas; inferior = face de baixo, na mesa) — VI/VS ø4,2 em pé em cada nervura · HI/HS ø4,2 deitado c/25
 //            · PL pilar 4 ø6,3 nas pontas e dos lados das portas · ES estribo ø4,2 c/20 · VG verga e CV contraverga 4 ø6,3, transpasse L/5
-//  lajes   — VI positivo nas nervuras e nas bordas (gancho 90° nas pontas; bitola pela verificação) · HI/HS ø4,2 atravessado c/30
+//  lajes   — VI positivo nas nervuras e nas bordas (gancho 90° nas pontas; bitola pela verificação) · HI ø5,0 c/20 (distribuição ≥ 0,9 cm²/m, NBR 6118) · HS ø4,2 c/30
 //            · VS1 ø8,0 em cima nas pontas (L/4) ou corrido sob parede de cima · VS2 borda 2 ø8,0 em cima · VS3 ø5,0 corrido em cima
 //            · RI1/RI2 reforço embaixo de parede de cima · treliças
 // Verificações resumidas (NBR 6118 / 9062): sobrecarga 1,5 kN/m², revestimento 1,0 kN/m², fck 30 MPa, CA-50/60, γc 1,4, γs 1,15, γf 1,4.
@@ -19,7 +19,7 @@ export interface Reforco { modo: 'longo' | 'atravessa'; pos: number; i0: number;
 export interface PecaArm { L: number; Hx: (x: number) => number; ab: Vao[]; slots: [number, number][]; zon: [number, number][]; bars: Barra[]; sobParede: number[]; T: Trel[]; esp: number; ref?: Reforco[]; bitPos?: number; bal?: [number, number]; apoiosInt?: number[]; AsTrelSup?: number; AsTrelInf?: number }   // bitPos: positivo (L1 e L4) escolhido pela verificação
 export interface VigaTrel { id: string; pav: string; o: 'H' | 'V'; c: number; a: number; b: number; n?: number }
 
-export const COB = 0.025, PASSO_H = 0.25, PASSO_T = 0.30, ESTR = 0.20, PIL = 0.12, NEG_FRAC = 0.25, FAIXA_PAREDE = 0.20;
+export const COB = 0.025, PASSO_H = 0.25, PASSO_T = 0.30, PASSO_HI = 0.20, ESTR = 0.20, PIL = 0.12, NEG_FRAC = 0.25, FAIXA_PAREDE = 0.20;
 export const KG: Record<string, number> = { '4.2': 0.109, '5': 0.154, '6.3': 0.245, '8': 0.395, '10': 0.617, '12.5': 0.963 };
 export const TG_KG: Record<string, number> = { TG8: 0.735, TG12: 0.886, TG16: 1.016, TG20: 1.163 };
 export const tgDaEsp = (e: number) => e >= 0.25 - 1e-6 ? 'TG20' : e >= 0.20 - 1e-6 ? 'TG16' : e >= 0.16 - 1e-6 ? 'TG12' : 'TG8';
@@ -31,13 +31,13 @@ export const POS: Record<string, [number, string]> = {
 };
 export const POSL: Record<string, [number, string]> = {
   VI: [6.3, 'Vertical inferior: positivo nas nervuras e nas 2 bordas, gancho 90° nas pontas'], RI1: [10, 'Reforço inferior ø10 sob parede de cima, gancho 90° nas pontas'],
-  RI2: [12.5, 'Reforço inferior ø12,5 sob parede de cima, gancho 90° nas pontas'], HI: [4.2, 'Horizontal inferior: atravessado c/30, embaixo'],
+  RI2: [12.5, 'Reforço inferior ø12,5 sob parede de cima, gancho 90° nas pontas'], HI: [5.0, 'Horizontal inferior: distribuição ø5,0 atravessado c/20, embaixo (NBR 6118: ≥ 0,9 cm²/m)'],
   VS1: [8.0, 'Vertical superior: negativo ø8,0 nas pontas (L/4) ou corrido sob parede de cima'], VS2: [8.0, 'Vertical superior: borda, 2 ø8,0 em cada lateral'],
   VS3: [5.0, 'Vertical superior: construtivo ø5,0 corrido'], HS: [4.2, 'Horizontal superior: atravessado c/30, em cima'],
 };
 export const comp = (b: Barra) => b.c ?? Math.hypot(b.x1 - b.x0, b.y1 - b.y0);
 
-function armar(L: number, Hx: (x: number) => number, ab: Vao[], P: (string | null)[], r: Regras, portasPilar = true, passoH = PASSO_H) {   // P[2]/P[8]: horizontal de baixo/de cima
+function armar(L: number, Hx: (x: number) => number, ab: Vao[], P: (string | null)[], r: Regras, portasPilar = true, passoH = PASSO_H, passoInf?: number) {   // P[2]/P[8]: horizontal de baixo/de cima
   const IL = r.isoporLarg ?? 0.12, IE = r.isoporEspaco ?? 0.03;
   const n = Math.max(0, Math.floor(L / (IL + IE) + 1e-6)), m = (L - n * (IL + IE) + IE) / 2;
   const slots: [number, number][] = []; for (let i = 0; i < n; i++) slots.push([m + i * (IL + IE), m + i * (IL + IE) + IL]);
@@ -70,9 +70,14 @@ function armar(L: number, Hx: (x: number) => number, ab: Vao[], P: (string | nul
     for (const [s0, s1] of corta(x, COB, Hx(x) - COB, true)) bars.push({ f: P[0]!, x0: x, y0: s0, x1: x, y1: s1 }, { f: P[1]!, x0: x, y0: s0, x1: x, y1: s1 });
   }
   let y = 0.20; const Hmin = Math.min(Hx(0), Hx(L));
-  while (y < Hmin - 0.10) {
+  while (passoInf == null && y < Hmin - 0.10) {
     for (const [s0, s1] of corta(y, COB, L - COB, false)) { const b = { f: P[2]!, x0: s0, y0: y, x1: s1, y1: y }; bars.push(b, { ...b, f: P[8] ?? P[2]! }); }
     y += passoH;
+  }
+  if (passoInf != null) {   // laje: distribuição de baixo (HI) e de cima (HS) com espaçamentos diferentes
+    for (const [f, ps] of [[P[8] ?? P[2]!, passoH], [P[2]!, passoInf]] as [string, number][]) {
+      for (let yy = 0.20; yy < Hmin - 0.10; yy += ps) for (const [s0, s1] of corta(yy, COB, L - COB, false)) bars.push({ f, x0: s0, y0: yy, x1: s1, y1: yy });
+    }
   }
   for (const [z0, z1] of zon) {
     const xc = (z0 + z1) / 2, Hp = Math.min(Hx(z0), Hx(z1));
@@ -125,7 +130,7 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
     const [u0, u1, v0, v1] = p.sentido === 'H' ? [d.x0 - p.x0, d.x1 - p.x0, d.y0 - p.y0, d.y1 - p.y0] : [d.y0 - p.y0, d.y1 - p.y0, d.x0 - p.x0, d.x1 - p.x0];
     ab.push({ x0: v0, x1: v1, y0: u0, y1: u1, porta: false, tag: 'recorte' });
   }
-  const a = armar(W, () => Lc, ab, ['VI', 'VS1', 'HI', 'VI', 'VS2', 'L6', null, null, 'HS'], r, false, PASSO_T);
+  const a = armar(W, () => Lc, ab, ['VI', 'VS1', 'HI', 'VI', 'VS2', 'L6', null, null, 'HS'], r, false, PASSO_T, PASSO_HI);
   const T = [...Tin];
   if (trelBorda) for (let zi = 0; zi < Math.min(2, a.zon.length); zi++) {   // treliça nas duas laterais do painel
     const xc = (a.zon[zi][0] + a.zon[zi][1]) / 2;
