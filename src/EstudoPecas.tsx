@@ -6,7 +6,18 @@ import { estudarPecas } from './engine/estudo.ts';
 
 const br = (v: number, d = 2) => (Number.isFinite(v) ? v : 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const aprov = (l: Linha) => l.res > 0 ? l.sol / l.res : 0;
-const pior = (e: Estudo) => Math.max(...e.linhas.map(aprov), ...(e.kind === 'laje' ? e.faixas.flatMap(f => f.linhas.map(aprov)) : []));
+// nome curto da verificação (lista à esquerda)
+const curto = (n: string, faixa: boolean) => (faixa ? 'faixa: ' : '') + (/^Peso por alça/.test(n) ? 'alça' : /içamento|Desforma/.test(n) ? 'desforma' : /distribui/.test(n) ? 'distribuição'
+  : /Ductilidade/.test(n) ? 'ductilidade' : /fissura/i.test(n) ? 'fissura' : /parede pronta|parede em cima/.test(n) ? 'flecha c/ parede' : /sobrecarga/.test(n) ? 'vibração'
+  : /Flecha/.test(n) ? 'flecha' : /Cortante/.test(n) ? 'cortante' : /Ancoragem/.test(n) ? 'ancoragem' : /em cima/.test(n) ? 'aço em cima' : /Compressão no concreto/.test(n) ? 'concreto'
+  : /Compressão/.test(n) ? 'compressão' : /Esbeltez/.test(n) ? 'esbeltez' : 'aço embaixo');
+// verificação mais apertada; a armadura de distribuição (mínimo da norma) só entra se não passar
+const pior = (e: Estudo) => {
+  const L = [...e.linhas.map(l => ({ l, fx: false })), ...(e.kind === 'laje' ? e.faixas.flatMap(f => f.linhas.map(l => ({ l, fx: true }))) : [])];
+  const cand = L.filter(({ l }) => !/distribui/.test(l.nome) || !l.ok), falha = L.filter(({ l }) => !l.ok);
+  const top = (falha.length ? falha : cand).reduce((a, b) => aprov(b.l) > aprov(a.l) ? b : a, (falha.length ? falha : cand)[0] ?? L[0]);
+  return { r: top ? aprov(top.l) : 0, nome: top ? curto(top.l.nome, top.fx) : '' };
+};
 const corAprov = (r: number) => r > 1 ? '#c62828' : r > 0.85 ? '#ef6c00' : r > 0.6 ? '#f9a825' : '#2e7d32';
 
 // gráfico simples: curva y(x) com eixo zero e apoios
@@ -119,7 +130,7 @@ export function EstudoPecas({ montar, pavs }: { montar: (pav: string) => Entrada
   const itens = lista.filter(e => e.kind === kind), atual = itens.find(e => e.codigo === sel) ?? itens[0];
   return <section className="card">
     <h3>Estudo das peças</h3>
-    <p className="dica">Comportamento de cada tipo de peça pelo mesmo cálculo da armação (NBR 6118, NBR 9062 e NBR 16055). Clique na peça para ver cargas, esforços, deformada, flechas, compressão e içamento. Vigas e pilares: em seguida.</p>
+    <p className="dica">Comportamento de cada tipo de peça pelo mesmo cálculo da armação (NBR 6118, NBR 9062 e NBR 16055). Clique na peça para ver cargas, esforços, deformada, flechas, compressão e içamento. Na lista: a verificação mais apertada da peça e quanto ela usa do limite (verde até 60%, amarelo até 85%, laranja até 100%). A armadura de distribuição, que é um mínimo da norma, só aparece ali se não passar. Vigas e pilares: em seguida.</p>
     <div className="botoes">
       {pavs.map(p => <button key={p.id} className={pav === p.id ? 'on' : ''} onClick={() => { setPav(p.id); setSel(''); }}>{p.nome}</button>)}
       <span style={{ width: 16 }} />
@@ -130,8 +141,8 @@ export function EstudoPecas({ montar, pavs }: { montar: (pav: string) => Entrada
     {!itens.length ? <p>Nenhuma peça {kind === 'laje' ? 'de laje' : 'de parede'} neste pavimento.</p> :
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 280px) 1fr', gap: 16, alignItems: 'start' }}>
       <div style={{ maxHeight: '75vh', overflow: 'auto', border: '1px solid #e3e6ea', borderRadius: 6 }}>
-        {itens.map(e => { const r = pior(e); return <div key={e.codigo} onClick={() => setSel(e.codigo)} style={{ padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid #eee', background: atual?.codigo === e.codigo ? '#e3f2fd' : undefined }}>
-          <b>{e.codigo}</b> <span style={{ float: 'right', color: corAprov(r), fontWeight: 700 }}>{e.ok ? br(r * 100, 0) + ' %' : 'NÃO PASSA'}</span>
+        {itens.map(e => { const pr = pior(e), r = pr.r; return <div key={e.codigo} onClick={() => setSel(e.codigo)} style={{ padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid #eee', background: atual?.codigo === e.codigo ? '#e3f2fd' : undefined }}>
+          <b>{e.codigo}</b> <span style={{ float: 'right', color: corAprov(e.ok ? r : 2), fontWeight: 700, textAlign: 'right' }}>{e.ok ? br(r * 100, 0) + ' %' : 'NÃO PASSA'}<div style={{ fontSize: 11, fontWeight: 400, color: '#555' }}>{pr.nome}</div></span>
           <div style={{ fontSize: 11, color: '#555' }}>{e.pecas.slice(0, 6).join(', ')}{e.pecas.length > 6 ? '…' : ''}</div></div>; })}
       </div>
       <div>{atual && <><h3 style={{ marginTop: 0 }}>{atual.codigo} <small style={{ color: atual.ok ? '#2e7d32' : '#c62828' }}>{atual.ok ? 'todas as verificações passam' : 'tem verificação que não passa'}</small></h3>
