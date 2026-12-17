@@ -4,7 +4,7 @@ import type { PainelLaje } from './lajes.ts';
 import { Folha, type Pagina } from './folhaDoc.ts';
 import {
   armarParede, armarLaje, betaParede, trelicasDoPainel, alcas, relacao, pesoPeca, verLaje, verParede, manuseio, tgDaEsp, comp, fam, bitDe, kgmDe, kgRel,
-  POS, POSL, COB, ALCA_CAP, COEF_ICA, ALCA_KEY, TG_KG, pp, G_REV, Q_USO, GF, lb, type PecaArm, type Relacao, type VigaTrel,
+  POS, POSL, COB, ALCA_CAP, COEF_ICA, ALCA_KEY, TG_KG, tgDesc, pp, G_REV, Q_USO, GF, lb, type PecaArm, type Relacao, type VigaTrel,
   escolherPositivo, asSupLaje, usarCargas, usarArmLaje,
 } from './armacao.ts';
 
@@ -473,6 +473,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
     }
     F.t(15, yl - 6, `TOTAL: ${br(kgTot, 1)} kg de aço · ${br(kgTot / Math.max(areaTot, 0.01))} kg/m²`, 7, { bold: true });
     F.t(15, yl - 10.5, '* estimativa; a quantidade exata de barras sai do plano de corte (caderno da fábrica).', 5.2, { color: '#555555' });
+    [...TB.values()].filter(o => typeof o.b === 'string' && o.b !== ALCA_KEY).forEach((o, i) => F.t(15, yl - 14.5 - i * 4, `${o.b}: ${tgDesc(String(o.b))}`, 5.6, { bold: true }));
     pags.push(F);
   }
   // ---- verificações ----
@@ -533,6 +534,7 @@ export function caderno(E: EntradaArm, linhas: LinhaAco[]): { paginas: Pagina[];
     for (const c of compra) { y -= 6; a += c.kgPecas; b += c.kgCompra; [bitTxt(c.b), c.aco, String(c.barras), br(c.kgPecas, 1), br(c.kgCompra, 1), br(c.kgCompra - c.kgPecas, 1)].forEach((s, i) => F.t(xs[i], y, s, 6.4)); }
     F.t(15, y - 10, `AÇO NAS PEÇAS: ${br(a, 1)} kg   ·   AÇO COMPRADO: ${br(b, 1)} kg   ·   SOBRAS: ${br(b - a, 1)} kg`, 7.5, { bold: true });
     F.t(15, y - 17, 'Plano de corte em barras de 12 m (melhor encaixe); treliças e alças contadas como barras de 12 m. Conferir pesos com o fornecedor.', 5.6, { color: '#555555' });
+    compra.filter(c => typeof c.b === 'string' && c.b !== ALCA_KEY).forEach((c, i) => F.t(15, y - 25 - i * 6, `TRELIÇA ${c.b}: ${tgDesc(String(c.b))}`, 6.6, { bold: true }));
     pags.push(F);
   }
   // tabelas de corte e dobra
@@ -565,6 +567,6 @@ export function caderno(E: EntradaArm, linhas: LinhaAco[]): { paginas: Pagina[];
   return { paginas: pags, compra };
 }
 export const csvCompra = (c: Compra[], obra: string) => '﻿' + [`Lista de compra de aço;${obra}`, 'Bitola;Aço;Barras de 12 m;Peso nas peças (kg);Peso comprado (kg)',
-  ...c.map(x => [bitTxt(x.b), x.aco, x.barras, br(x.kgPecas, 1), br(x.kgCompra, 1)].join(';'))].join('\r\n');
+  ...c.map(x => [bitTxt(x.b), typeof x.b === 'string' && x.b !== ALCA_KEY ? `treliça (${tgDesc(x.b)})` : x.aco, x.barras, br(x.kgPecas, 1), br(x.kgCompra, 1)].join(';'))].join('\r\n');
 export const csvAco = (l: LinhaAco[]) => '﻿' + ['Pavimento;Peça;Tipo;Posição;Bitola;Quantidade;Comprimento (m)',
   ...l.map(x => [x.pav, x.codigo, x.tipo, x.pos, bitTxt(x.bit), x.qtd, br(x.c)].join(';'))].join('\r\n');

@@ -123,6 +123,11 @@ export function trelicasDoPainel(p: PainelLaje, vigas: VigaTrel[], tipo: string)
 
 // treliça: ferro de cima (banzo superior) e os 2 de baixo (banzo inferior), cm² — trabalham como vigota junto com a laje
 const TG_SUP: Record<string, number> = { TG8: 0.312, TG12: 0.503, TG16: 0.503, TG20: 0.503 }, TG_INF = 2 * 0.139;
+// descrição da treliça para a compra (os mesmos ferros que entram na conta: banzo de cima, 2 de baixo ø4,2, diagonais ø4,2, CA-60)
+export const tgDesc = (tg: string) => {
+  const f = (a: number) => (Math.round(Math.sqrt(4 * a / Math.PI) * 100) / 10).toFixed(1).replace('.', ','), h = tg.replace(/\D/g, '');
+  return `altura ${h} cm · banzo de cima 1 ø${f(TG_SUP[tg] ?? 0.503)} · banzo de baixo 2 ø4,2 · diagonais ø4,2 · CA-60 · ${(TG_KG[tg] ?? 0.886).toFixed(3).replace('.', ',')} kg/m`;
+};
 // apoiosInt: posições (m, a partir da ponta) dos apoios no meio do painel — laje contínua que passa por cima de viga/parede
 export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, trelBorda: boolean, carga = 0, apoiosInt: number[] = [], pontaOk?: (along: number, pos: number) => boolean, atravOk?: (pos: number, i0: number, i1: number, vert?: boolean) => boolean): PecaArm {
   const W = p.larg, Lc = p.comp, ab: Vao[] = [], d = p.dente;
