@@ -56,6 +56,11 @@ export interface Regras {
   vaoViga: number;         // vão sem parede a partir do qual a viga é obrigatória
   beiral: number;          // balanço de laje permitido sem viga
   paredeVigaParede?: boolean; // parede de cima ao longo da laje trabalha como viga-parede: o peso desce nas duas pontas da parede (decisão do RT)
+  // cargas que descem dos pavimentos de cima (NBR 6120): usadas na carga das paredes e na parede de cima apoiada na laje
+  revPiso?: number;        // piso + contrapiso + forro das lajes (kN/m²): 1,0
+  revParede?: number;      // revestimento das paredes, somando as 2 faces (massa, cerâmica) (kN/m² de parede): 0
+  cobertura?: number;      // a última laje é cobertura: telhado + impermeabilização em cima dela (kN/m²); 0 = piso comum
+  qCobertura?: number;     // sobrecarga da cobertura sem acesso, só manutenção (kN/m²): 1,0
   trelicaSobreVao?: boolean; // parede de cima sobre vão livre (sem parede embaixo): reforço com treliça na laje, não viga
   // produção e montagem
   densidade?: number;      // peso do concreto (kg/m³): 2500

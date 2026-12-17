@@ -10,6 +10,7 @@ import {
 
 export interface EntradaArm {
   obra: string; resp: string; pavs: { id: string; nome: string }[]; ps: Painel[]; pl: PainelLaje[]; vigas: VigaTrel[]; regras: Regras;
+  plTodos?: PainelLaje[];   // lajes de todos os pavimentos (espessura e vão das lajes de cima para as cargas que descem)
   espLaje: (p: PainelLaje) => number; balanco?: (p: PainelLaje) => [number, number]; apoiosLaje?: (p: PainelLaje) => number[]; pontaApoiada?: (pav: string, x: number, y: number, o: 'H' | 'V') => boolean; paredeApoiada?: (pav: string, o: 'H' | 'V', c: number, a: number, b: number) => boolean; travamento?: (p: Painel) => { L: number; n: number } | null; codP: (p: Painel) => string; codL: (p: PainelLaje) => string; liberado: boolean; trelBorda16: boolean; revisao?: string;   // número da revisão das folhas (padrão 00)
 }
 type Tipo = { g: (Painel | PainelLaje)[]; a: PecaArm; rel: Relacao; kg: number; vol: number; area: number; alc: [number, number, number][]; ntrab: number; tg: string; esp: number };
@@ -265,18 +266,22 @@ export function analisar(E: EntradaArm, laje: boolean) {
   const R = E.regras, PD = laje ? POSL : POS, avisos: string[] = [];
   const idxPav = new Map(E.pavs.map((p, i) => [p.id, i])), nomePav = new Map(E.pavs.map(p => [p.id, p.nome]));
   const espPar = (R.isoporAlt ?? 0.09) + 2 * (R.capeamento ?? 0.025);
-  const espDoPav = (pid: string) => Math.max(R.lajeEsp ?? 0.14, ...E.pl.filter(p => p.pav === pid).map(E.espLaje));
+  const PLT = E.plTodos ?? E.pl, topo = E.pavs[E.pavs.length - 1]?.id;
+  const espDoPav = (pid: string) => Math.max(R.lajeEsp ?? 0.14, ...PLT.filter(p => p.pav === pid).map(E.espLaje));
+  // carga de cada laje que desce (kN/m²): peso próprio + piso + uso; a última, se for cobertura: + telhado + sobrecarga de cobertura
+  const cargaLajePav = (pid: string) => pp(espDoPav(pid)) + (pid === topo && (R.cobertura ?? 0) > 0 ? (R.cobertura ?? 0) + (R.qCobertura ?? 1.0) : (R.revPiso ?? G_REV) + Q_USO);
+  const pesoParedeM2 = pp(espPar) + (R.revParede ?? 0);   // kN/m² de parede
   const cargaParede = (i: number, H: number) => {
-    const trib = Math.max(3.0, ...E.pl.filter(q => (idxPav.get(q.pav) ?? 0) >= i).map(q => q.comp));
-    const lajes = E.pavs.filter(p => (idxPav.get(p.id) ?? 0) >= i).reduce((s, p) => s + pp(espDoPav(p.id)) + G_REV + Q_USO, 0);
-    return lajes * trib + (E.pavs.length - 1 - i) * pp(0.14) * H;
+    const trib = Math.max(3.0, ...PLT.filter(q => (idxPav.get(q.pav) ?? 0) >= i).map(q => q.comp));
+    const lajes = E.pavs.filter(p => (idxPav.get(p.id) ?? 0) >= i).reduce((s, p) => s + cargaLajePav(p.id), 0);
+    return lajes * trib + (E.pavs.length - 1 - i) * pesoParedeM2 * H;
   };
   // carga (kN/m) da parede do pavimento de cima que fica em cima da laje do pavimento i (sem parede embaixo)
   const cargaLinha = (pid: string) => {
     const i = (idxPav.get(pid) ?? 0) + 1; if (i >= E.pavs.length) return 0;
-    const acima = E.pl.length ? E.pl : [], vs = acima.filter(q => (idxPav.get(q.pav) ?? 0) >= i).map(q => q.comp), trib = vs.length ? vs.reduce((s, v) => s + v, 0) / vs.length : 3.0;
-    const H = 3.0, lajes = E.pavs.filter(p => (idxPav.get(p.id) ?? 0) >= i).reduce((s, p) => s + pp(espDoPav(p.id)) + G_REV + Q_USO, 0);
-    return lajes * trib + (E.pavs.length - i) * pp(espPar) * H;
+    const vs = PLT.filter(q => (idxPav.get(q.pav) ?? 0) >= i).map(q => q.comp), trib = vs.length ? vs.reduce((s, v) => s + v, 0) / vs.length : 3.0;
+    const H = 3.0, lajes = E.pavs.filter(p => (idxPav.get(p.id) ?? 0) >= i).reduce((s, p) => s + cargaLajePav(p.id), 0);
+    return lajes * trib + (E.pavs.length - i) * pesoParedeM2 * H;
   };
   // tipos (peças iguais)
   const grupos = new Map<string, Tipo>();
@@ -320,7 +325,7 @@ export function analisar(E: EntradaArm, laje: boolean) {
     const c = verParede(Lc, t.esp, cargaParede(pvi, Lc), trav), mh = manuseio(Lc, t.esp, t.alc.some(p => p[2] === 0) ? 0.21 * Lc : 0);
     return { cp: c, mh, carga: cargaParede(pvi, Lc), trav, ok: c.ok_lam && c.ok_N && mh.ok, txt: `esbeltez ${br(c.lam, 0)} <= 86 (le = ${br(c.beta, 2)}·H${trav?.n ? `, travada em ${trav.n} borda${trav.n > 1 ? 's' : ''}, L = ${br(trav.L)} m` : ''}) · Nd ${br(c.Nd, 0)} <= NRd ${br(c.NRd, 0)} kN/m · desforma ${br(mh.sigma)} <= ${br(mh.lim)} MPa` };
   });
-  return { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, cargaLinha, cargaParede, espPar };
+  return { R, PD, avisos, idxPav, nomePav, tipos, pref, NT, TOTAL, cod, ver, cargaLinha, cargaParede, espPar, cargaLajePav, pesoParedeM2, espDoPav, topo };
 }
 
 export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {

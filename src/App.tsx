@@ -661,7 +661,7 @@ export default function App() {
     const ferragem = (laje: boolean, peca: Painel | PainelLaje) => async () => {
       const { detalhar } = await import('./engine/pranchasArm.ts'), { paginaParaSvg } = await import('./engine/folhaDoc.ts');
       const E = { obra: projNome || nome.replace(/\.(dxf|dwg|pdf|json)$/i, ''), resp: 'Eng. Nathael Fernando Miranda dos Santos · CREA 1020724730D-GO', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })),
-        ps: laje ? [] : [peca as Painel], pl: laje ? [peca as PainelLaje] : [], vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
+        ps: laje ? [] : [peca as Painel], pl: laje ? [peca as PainelLaje] : [], plTodos: calc.pl, vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
         espLaje: (q: PainelLaje) => espDaLaje(aj)(q) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts, calc.vigas, aj.paredeInteira), travamento: travamentoParede(calc.ps), codP: (q: Painel) => codigoParede(q, sg), codL: (q: PainelLaje) => codigoLaje(q, sg),
         liberado: aj.arm?.liberado ?? true, trelBorda16: aj.arm?.trelBorda16 ?? true, revisao: aj.arm?.revisao };
       const d = detalhar(E, laje), pgs = d.paginas.length > 3 ? d.paginas.slice(1, 3) : [d.paginas[1] ?? d.paginas[0]];   // as 2 folhas do tipo: jogo inferior e superior
@@ -685,7 +685,7 @@ export default function App() {
   // estudo das peças: mesma entrada da armação, só o pavimento escolhido (as cargas de cima contam todos)
   const montarEstudo = useCallback((pav: string): EntradaArm => {
     const sg = siglas(ativos), trelBorda16 = aj.arm?.trelBorda16 ?? true;
-    return { obra: projNome || nome, resp: '', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })), ps: calc.ps.filter(p => p.pav === pav), pl: calc.pl.filter(p => p.pav === pav), vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
+    return { obra: projNome || nome, resp: '', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })), ps: calc.ps.filter(p => p.pav === pav), pl: calc.pl.filter(p => p.pav === pav), plTodos: calc.pl, vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
       espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts, calc.vigas, aj.paredeInteira), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado: true, trelBorda16, revisao: aj.arm?.revisao };
   }, [ativos, calc, regras, aj, projNome, nome]);
   const props3d = useMemo(() => ({ info: info3d, fund: fund3d, pavs: ativosT, desloc: desloc3d, ps: calc.ps, pl: calc.pl, espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, espParede: espParede3d, sg: siglas(ativos), pilares: aj.pilares, vigas: calc.vigas.filter(v => v.tipo !== 'trelica' && aj.vigaSecao?.[v.id]).map(v => { const s = aj.vigaSecao?.[v.id]; return { pav: v.pav, nome: s?.nome || `V${v.n}`, o: v.o, c: v.c, a: v.ini ?? v.a, b: v.fim ?? v.b, larg: s?.larg ?? regras.vigaLargura ?? 0.15, alt: s?.alt ?? v.altura ?? regras.vigaAltura ?? 0.3, abaixo: s?.abaixo }; }), peLaje: (p: PainelLaje) => { const v = aj.peAmb?.[p.amb]; return v != null && p.pav === ativosT[0]?.id ? v - (ativosT[0].baseAcima ?? 0) : v; } }),
@@ -938,6 +938,11 @@ export default function App() {
             <div className="grade">
               {([['vigaAltura', 'Altura da viga (rebaixo nas paredes) (m)'], ['vigaLargura', 'Largura da viga (m)'], ['vigaApoio', 'Apoio da viga em cima da parede (m)'], ['vigaPisoAbaixo', 'Viga da linha de piso: parte abaixo da laje (m)'], ['vaoViga', 'Vão sem parede a partir do qual a viga é obrigatória (m)'], ['beiral', 'Beiral (balanço) de laje sem viga até (m)']] as [keyof Regras, string][]).map(([k, t]) => (
                 <label key={k}>{t}<input type="number" step="0.01" value={(regras[k] as number) ?? 0} onChange={e => setRegras({ ...regras, [k]: parseFloat(e.target.value) || 0 })} /></label>
+              ))}
+            </div>
+            <div className="campos"><b style={{ gridColumn: '1 / -1' }}>Cargas que descem dos pavimentos de cima (NBR 6120)</b>
+              {([['revPiso', 'Piso + contrapiso + forro das lajes (kN/m²)', 1.0], ['revParede', 'Revestimento das paredes, 2 faces (kN/m²)', 0], ['cobertura', 'Última laje é cobertura: telhado + impermeabilização (kN/m²; 0 = piso comum)', 0], ['qCobertura', 'Sobrecarga da cobertura, só manutenção (kN/m²)', 1.0]] as [keyof Regras, string, number][]).map(([k, t, d]) => (
+                <label key={k}>{t}<input type="number" step="0.05" value={(regras[k] as number) ?? d} onChange={e => setRegras({ ...regras, [k]: parseFloat(e.target.value) || 0 })} /></label>
               ))}
             </div>
             <label className="chk"><input type="checkbox" checked={!!regras.paredeVigaParede} onChange={e => setRegras({ ...regras, paredeVigaParede: e.target.checked })} /> Parede de cima ao longo da laje trabalha como viga-parede: o peso desce nas duas pontas da parede (a faixa maciça embaixo recebe 2 cargas concentradas). Decisão do engenheiro: a parede precisa ser contínua e apoiar nas pontas</label>
@@ -2372,7 +2377,7 @@ function CardArmacao({ ativos, calc, regras, aj, setAj, nome }: { ativos: Pavime
       const { paginasParaPdf } = await import('./engine/folhaDoc.ts');
       const sg = siglas(ativos);
       const E = { obra, resp: 'Eng. Nathael Fernando Miranda dos Santos · CREA 1020724730D-GO', pavs: ativos.map(p => ({ id: p.id, nome: p.nome })),
-        ps: calc.ps.filter(p => pavs.includes(p.pav)), pl: calc.pl.filter(p => pavs.includes(p.pav)), vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
+        ps: calc.ps.filter(p => pavs.includes(p.pav)), pl: calc.pl.filter(p => pavs.includes(p.pav)), plTodos: calc.pl, vigas: calc.vigas.filter(v => v.tipo === 'trelica'), regras,
         espLaje: (p: PainelLaje) => espDaLaje(aj)(p) ?? regras.lajeEsp ?? 0.14, balanco: balancoLaje(calc.ps), apoiosLaje: apoiosLaje(aj), pontaApoiada: pontaApoiadaFn(ativos, calc.ts), paredeApoiada: paredeApoiadaFn(ativos, calc.ts, calc.vigas, aj.paredeInteira), travamento: travamentoParede(calc.ps), codP: (p: Painel) => codigoParede(p, sg), codL: (p: PainelLaje) => codigoLaje(p, sg), liberado, trelBorda16, revisao };
       const arq = titulo + (nomesPav.length < ativos.length ? ' - ' + nomesPav.join(' ') : '');
       if (o2 === 'paredes' || o2 === 'lajes') {
