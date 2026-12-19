@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseDxf } from './engine/dxf.ts';
 import type { Dxf, Prim } from './engine/dxf.ts';
-import { areaPainel, larguraMaxDe, meiaEncontro, aplicarTelhado, somaAltura, ler, camadaDasParedes, trechos, paineis, pilarCantoL, numerar, chaveNumParede, resumo, continuarVaos, quantitativos, orcamentoAreas, regrasDoSalvo, REGRAS_PADRAO, AJUSTES_VAZIOS } from './engine/model.ts';
+import { acertarRecortesNaPonta, areaPainel, larguraMaxDe, meiaEncontro, aplicarTelhado, somaAltura, ler, camadaDasParedes, trechos, paineis, pilarCantoL, numerar, chaveNumParede, resumo, continuarVaos, quantitativos, orcamentoAreas, regrasDoSalvo, REGRAS_PADRAO, AJUSTES_VAZIOS } from './engine/model.ts';
 import type { Ajustes, Esquadria, Pavimento, Regras, Painel, Trecho, VaoInteiro, Box, Leitura } from './engine/model.ts';
 import { vistaSvg, vistaLajeSvg, extraVistaLaje, quadro as quadroDe, plantaConteudo, arqSvg, semLetras, lajesConteudo, DEFS_LAJE, vigasConteudo, sequenciaConteudo, escorasConteudo, detalhesSvg, AMBIENTE_RE } from './engine/draw.ts';
 import type { InfoVista } from './engine/draw.ts';
@@ -615,6 +615,7 @@ export default function App() {
         P.aviso = (P.aviso ? P.aviso + ' · ' : '') + `recorte de ${Math.round(w * 100)} × ${Math.round(desce * 100)} cm no topo: apoio da viga ${sec?.nome || `V${v.n}`}`;
       }
     }
+    acertarRecortesNaPonta(vazio.ps, regras);   // porta/janela na ponta do painel: vão final certo depois dos acertos das pontas
     // painel girado (montado virado): recortes e aberturas da planta espelhados dentro do painel
     for (const P of vazio.ps) if (P.chave && aj.painelGirado?.includes(P.chave)) {
       const pa = Math.min(P.a, P.b), L = P.larg, m = (u: number) => 2 * pa + L - u;

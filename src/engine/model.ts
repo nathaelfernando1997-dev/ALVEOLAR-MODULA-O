@@ -782,7 +782,23 @@ export function continuarVaos(baixo: Trecho[], cima: Trecho[], quadro: Esquadria
 }
 
 // ---------------- painéis ----------------
-export interface Recorte { tipo: string; dl: number; w: number; base: number; h: number }
+export interface Recorte { tipo: string; dl: number; w: number; base: number; h: number;
+  /** vão encostado na ponta do painel: 'ini' (começo) ou 'fim'; vaoFinal = largura do vão depois de cortar a boneca da ponta */
+  ponta?: 'ini' | 'fim'; vaoFinal?: number }
+
+/** Depois de todos os acertos das pontas dos painéis (encaixes, pilar de canto): o recorte de porta/janela
+ *  encostado na ponta volta a terminar a uma boneca (bl) da ponta e com a largura que dá o vão final certo
+ *  (o vão do quadro + acréscimo), para a porta não sair menor nem maior depois de cortar a boneca. */
+export function acertarRecortesNaPonta(P: Painel[], r: Regras) {
+  const bl = r.boneca;
+  for (const p of P) for (const rc of p.recortes) {
+    if (!rc.ponta || !rc.vaoFinal) continue;
+    const w = Math.min(rc.vaoFinal - bl, p.larg - 2 * bl);
+    if (w <= 0.2) continue;
+    rc.w = w;
+    rc.dl = rc.ponta === 'ini' ? bl : p.larg - bl - w;
+  }
+}
 export interface Painel { num: number; trecho: string; pav: string; o: 'H' | 'V'; c: number; a: number; b: number; larg: number; H: number; comp: number; recortes: Recorte[]; aviso?: string; chave?: string;
   chanfro?: { ha: number; hb: number }
   z0?: number; desce?: number }   // desce: quanto a parede passa para baixo do piso (vazio embaixo: desce até a parede de baixo; os recortes sobem junto)   // tira: painel em cima da laje (base acima do piso do pavimento)   // topo inclinado (telhado em caimento): altura na ponta a e na ponta b; H = a maior
@@ -888,8 +904,18 @@ export function paineis(ts: Trecho[], r: Regras, aj: Ajustes, Halto: Record<stri
           // com boneca de transporte nessa ponta (retirada depois de montar) — o vão não pode correr para dentro da parede do lado
           if (bm === undefined && !toda && (r.motor ?? 1) >= 2) {
             const ini = o.x0 - pa, fim = pa + larg - (o.x0 + o.w);
-            if (fim < bl - 1e-6 && ini >= bl - 1e-6 && larg - ini - bl > 0.2) { dl = ini; w = larg - ini - bl; aviso = `${o.tipo}: vão até a ponta do painel — boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem`; }
-            else if (ini < bl - 1e-6 && fim >= bl - 1e-6 && o.x0 + o.w - pa - bl > 0.2) { dl = bl; w = o.x0 + o.w - pa - bl; aviso = `${o.tipo}: vão até a ponta do painel — boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem`; }
+            // a porta/janela que passa da ponta do painel (desenhada colada na parede do lado) perderia largura:
+            // ela é deslocada para dentro do painel o necessário para o vão final (sem a boneca) ter a largura toda
+            const desl = (cm: number) => (cm >= 1 ? ` · posição acertada na ponta para o vão ficar com ${Math.round(o.w * 100)} cm` : '');
+            if (fim < bl - 1e-6 && ini >= bl - 1e-6 && larg - ini - bl > 0.2) {
+              const ini2 = Math.max(bl, Math.min(ini, larg - o.w));
+              dl = ini2; w = larg - ini2 - bl;
+              aviso = `${o.tipo}: vão até a ponta do painel — boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem${desl(Math.round((ini - ini2) * 100))}`;
+            } else if (ini < bl - 1e-6 && fim >= bl - 1e-6 && o.x0 + o.w - pa - bl > 0.2) {
+              const fimV = Math.min(larg - bl, Math.max(o.x0 + o.w - pa, o.w));
+              dl = bl; w = fimV - bl;
+              aviso = `${o.tipo}: vão até a ponta do painel — boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem${desl(Math.round((fimV - (o.x0 + o.w - pa)) * 100))}`;
+            }
           }
           let base = o.base, h = o.h;
           if (base < r.boneca && !o.continua) { h -= r.boneca - base; base = r.boneca; }
@@ -901,7 +927,8 @@ export function paineis(ts: Trecho[], r: Regras, aj: Ajustes, Halto: Record<stri
             if (base + h > t.H - r.boneca + 1e-6) { h = t.H - r.boneca - base; bt.push('no topo'); }
             if (bt.length) aviso = (aviso ? aviso + ' · ' : '') + `${o.tipo}: boneca de transporte de ${Math.round(r.boneca * 100)} cm ${bt.join(' e ')} (cortar depois de montar)`;
           }
-          rec.push({ tipo: o.tipo, dl, w, base, h });
+          const ponta = /vão até a ponta/.test(aviso ?? '') && (Math.abs(dl - bl) < 1e-6 ? 'ini' : Math.abs(dl + w - (larg - bl)) < 1e-6 ? 'fim' : undefined);
+          rec.push(ponta ? { tipo: o.tipo, dl, w, base, h, ponta, vaoFinal: o.w } : { tipo: o.tipo, dl, w, base, h });
         }
         if (larg < r.naoFabricar) aviso = 'n fabricar';
         // altura manual do painel: pela chave exata ou, se a parede mudou um pouco (medida esticada até a face), pelo início mais próximo (até 15 cm)
