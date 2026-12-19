@@ -442,6 +442,7 @@ export interface Ajustes {
   fundOrigem?: { pav: string; x: number; y: number; dx: number; dy: number };   // origem da locação: ponto escolhido + deslocamento (ex.: até a divisa)
   lajeApoioLado?: Record<string, Partial<Record<'o' | 'l' | 's' | 'n', number>>>;   // apoio da laje em cima da parede (m) por ambiente e lado, digitado no sistema
   lajeInteira?: string[];
+  lajeFuros?: { pav: string; x0: number; y0: number; x1: number; y1: number; nome?: string }[];   // furo que atravessa a laje (shaft, prumada, claraboia): recorte no painel, maciço em volta e reforço
   lajeCompAmb?: Record<string, number>;   // comprimento máximo do painel só neste ambiente (ex.: laje que passa por cima da parede até o beiral, contínua)
   lajeSeparar?: { pav: string; o: 'H' | 'V'; c: number; a: number; b: number }[];   // linha que separa duas lajes sem ser apoio (ex.: patamar da escada e corredor lado a lado)
   lajeEmendas?: Record<string, number[]>;   // emendas dos painéis de laje por ambiente (posição do meio da emenda, na largura), para alinhar com a fileira vizinha                  // ambientes com um painel só na largura, mesmo acima da largura máxima (fabricar por exceção)
@@ -1012,7 +1013,7 @@ export function numerar(P: Painel[], ordemPav: string[], fixa?: Record<string, n
 // Porta/janela não leva isopor nem concreto; as sobras das barras são usadas (em cima das janelas, nas lajes),
 // então as barras saem do total de metros, sem perda
 export interface LinhaQuant { pav: string; item: 'Paredes' | 'Lajes'; qtd: number; area: number; aberturas: number; esp: number; bruto: number; isoporM: number; isoporPecas: number; isoporM3: number; concreto: number; isoporPerda: number; concretoPerda: number }
-export function quantitativos(pavs: Pavimento[], P: Painel[], PL: { pav: string; amb: string; comp: number; larg: number; dente?: Box }[], r: Regras, espAmb: (p: { amb: string; x0?: number; y0?: number }) => number | undefined = () => undefined): LinhaQuant[] & { barras: number; barrasPerda: number } {
+export function quantitativos(pavs: Pavimento[], P: Painel[], PL: { pav: string; amb: string; comp: number; larg: number; dente?: Box; furos?: Box[] }[], r: Regras, espAmb: (p: { amb: string; x0?: number; y0?: number }) => number | undefined = () => undefined): LinhaQuant[] & { barras: number; barrasPerda: number } {
   const out: LinhaQuant[] = [];
   const il = r.isoporLarg ?? 0.12, ia = r.isoporAlt ?? 0.09, ic = r.isoporComp ?? 4, ie = r.isoporEspaco ?? 0.03, cap = r.capeamento ?? 0.025;
   const k = 1 + (r.perda ?? 10) / 100;
@@ -1035,7 +1036,7 @@ export function quantitativos(pavs: Pavimento[], P: Painel[], PL: { pav: string;
     const porEsp = new Map<number, typeof ls>();
     for (const p of ls) { const e = Math.round((espAmb(p) ?? esp) * 1000) / 1000; porEsp.set(e, [...(porEsp.get(e) || []), p]); }
     for (const [e, g] of [...porEsp].sort((a, b) => a[0] - b[0]))
-      linha(pav.nome, 'Lajes', g.map(p => ({ larg: p.larg, comp: p.comp, area: p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0), furos: [] })), e);
+      linha(pav.nome, 'Lajes', g.map(p => ({ larg: p.larg, comp: p.comp, area: p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0) - (p.furos ?? []).reduce((t, f) => t + (f.x1 - f.x0) * (f.y1 - f.y0), 0), furos: [] })), e);
   }
   const total = out.reduce((s, l) => s + l.isoporM, 0);
   return Object.assign(out, { barras: Math.ceil(total / ic - 1e-6), barrasPerda: Math.ceil(total * k / ic - 1e-6) });
@@ -1044,7 +1045,7 @@ export function quantitativos(pavs: Pavimento[], P: Painel[], PL: { pav: string;
 // orçamento: área cheia das paredes (comprimento de eixo a eixo × pé-direito, sem descontar portas, janelas
 // nem a folga dos painéis) e área das lajes, por pavimento
 export interface LinhaOrc { pav: string; paredes: number; lajes: number }
-export function orcamentoAreas(pavs: Pavimento[], ts: Trecho[], PL: { pav: string; comp: number; larg: number; dente?: Box }[]): LinhaOrc[] {
+export function orcamentoAreas(pavs: Pavimento[], ts: Trecho[], PL: { pav: string; comp: number; larg: number; dente?: Box; furos?: Box[] }[]): LinhaOrc[] {
   return pavs.map(p => ({
     pav: p.nome,
     paredes: ts.filter(t => t.pav === p.id).reduce((s, t) => {
@@ -1053,7 +1054,7 @@ export function orcamentoAreas(pavs: Pavimento[], ts: Trecho[], PL: { pav: strin
       const ate = (lim: number, dir: 1 | -1) => T.filter(q => dir * (q.c - lim) > 0 && dir * (q.c - lim) <= 0.3).reduce((m, q) => dir * (q.c - m) > 0 ? q.c : m, lim);
       return s + (ate(t.e, 1) - ate(t.s, -1)) * t.H;
     }, 0),
-    lajes: PL.filter(l => l.pav === p.id).reduce((s, l) => s + l.comp * l.larg - (l.dente ? (l.dente.x1 - l.dente.x0) * (l.dente.y1 - l.dente.y0) : 0), 0),
+    lajes: PL.filter(l => l.pav === p.id).reduce((s, l) => s + l.comp * l.larg - (l.dente ? (l.dente.x1 - l.dente.x0) * (l.dente.y1 - l.dente.y0) : 0) - (l.furos ?? []).reduce((t, f) => t + (f.x1 - f.x0) * (f.y1 - f.y0), 0), 0),
   })).filter(l => l.paredes > 0 || l.lajes > 0);
 }
 

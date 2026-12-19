@@ -145,6 +145,7 @@ export function vistaSvg(p: Painel, info?: InfoVista, escMm = 18): string {
 
 // planta das lajes: planta baixa + painéis de laje
 import type { LajeAmb, PainelLaje } from './lajes.ts';
+import { furosLocal } from './lajes.ts';
 
 // painel de laje em coordenadas do painel: u = comprimento (sentido do vão), v = largura
 export function lajeLocal(p: PainelLaje) {
@@ -210,6 +211,17 @@ export function vistaLajeSvg(p: PainelLaje, notas: string[] = [], TR: TrelicaLin
     T((d.u0 + d.u1) / 2, (d.v0 + d.v1) / 2 - 0.04, 'dente', 10, '#900');
     dimH(d.u0, d.u1, cv === 0 ? d.v1 + 0.12 : d.v0 - 0.18, br(d.u1 - d.u0)); dimV(cu === 0 ? d.u1 + 0.18 : d.u0 - 0.18, d.v0, d.v1, br(d.v1 - d.v0));
   } else { Ln(0, 0, w, 0); Ln(w, 0, w, h); Ln(w, h, 0, h); Ln(0, h, 0, 0); }
+  // furos (prumada / shaft): recorte com X, maciço de 10 cm em volta (laranja) e cotas da borda esquerda e de baixo
+  for (const fu of furosLocal(p)) {
+    const a = fu.v0, b = fu.v1, c = fu.u0, e = fu.u1, m = 0.10;
+    const RX0 = X(Math.max(0, a - m)), RY0 = Y(Math.min(h, e + m)), RW = X(Math.min(w, b + m)) - RX0, RH = Y(Math.max(0, c - m)) - RY0;
+    s.push(`<rect x="${RX0.toFixed(1)}" y="${RY0.toFixed(1)}" width="${RW.toFixed(1)}" height="${RH.toFixed(1)}" fill="#fbe3cf" stroke="#d35400" stroke-width="0.8"/>`);
+    s.push(`<rect x="${X(a).toFixed(1)}" y="${Y(e).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="${(Y(c) - Y(e)).toFixed(1)}" fill="#fff" stroke="#000" stroke-width="1.4"/>`);
+    Ln(a, c, b, e, '#555', 0.8); Ln(a, e, b, c, '#555', 0.8);
+    T((a + b) / 2, (c + e) / 2 + 0.03, 'FURO', 10, '#000');
+    T((a + b) / 2, (c + e) / 2 - 0.08, `${br(b - a)} x ${br(e - c)}`, 9, '#000');
+    dimH(0, a, Math.min(h, e) + 0.06, br(a)); dimV(Math.min(w, b) + 0.08, 0, c, br(c));
+  }
   // sentido do vão (alvéolos ao longo do comprimento, em pé)
   Ln(w / 2, 0.15, w / 2, h - 0.15, '#888', 0.8, '6 4'); Ln(w / 2 - 0.08, h - 0.3, w / 2, h - 0.15, '#888', 0.8); Ln(w / 2 + 0.08, h - 0.3, w / 2, h - 0.15, '#888', 0.8);
   const RX = '#7a2bbf', nome = (t: { n: number; tipo?: string }) => `T${t.n}${t.tipo ? ' ' + t.tipo : ''}`;
@@ -245,12 +257,16 @@ export function lajesConteudo(lj: LajeAmb[], P: PainelLaje[], q: Quadro, tr: (Vi
       const pts = [[ix, oy], [qx, oy], [qx, qy], [ox, qy], [ox, iy], [ix, iy]].map(([u, v]) => `${X(u).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
       g.push(`<polygon points="${pts}" fill="rgba(31,111,209,.10)" stroke="${AZUL}" stroke-width="1.6"/>`);
     } else g.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="rgba(31,111,209,.10)" stroke="${AZUL}" stroke-width="1.6"/>`);
+    for (const fu of p.furos ?? []) {
+      const fx = X(fu.x0), fy = Y(fu.y1), fw = X(fu.x1) - X(fu.x0), fh = Y(fu.y0) - Y(fu.y1);
+      g.push(`<rect x="${fx.toFixed(1)}" y="${fy.toFixed(1)}" width="${fw.toFixed(1)}" height="${fh.toFixed(1)}" fill="#fff" stroke="#000" stroke-width="1.4"/><line x1="${fx.toFixed(1)}" y1="${fy.toFixed(1)}" x2="${(fx + fw).toFixed(1)}" y2="${(fy + fh).toFixed(1)}" stroke="#555"/><line x1="${fx.toFixed(1)}" y1="${(fy + fh).toFixed(1)}" x2="${(fx + fw).toFixed(1)}" y2="${fy.toFixed(1)}" stroke="#555"/>`);
+    }
     // seta do sentido do vão
     const cx = x + w / 2, cy = y + h / 2;
     if (p.sentido === 'H') g.push(`<line x1="${cx - w * 0.3}" y1="${cy + 22}" x2="${cx + w * 0.3}" y2="${cy + 22}" stroke="${AZUL}" stroke-width="1" marker-end="url(#seta)" marker-start="url(#seta)"/>`);
     else g.push(`<line x1="${cx + 26}" y1="${cy - h * 0.3}" x2="${cx + 26}" y2="${cy + h * 0.3}" stroke="${AZUL}" stroke-width="1" marker-end="url(#seta)" marker-start="url(#seta)"/>`);
     g.push(`<text x="${cx.toFixed(1)}" y="${(cy - 4).toFixed(1)}" font-size="20" font-weight="bold" fill="${VERM}" text-anchor="middle">L${p.num}</text>`);
-    g.push(`<text x="${cx.toFixed(1)}" y="${(cy + 14).toFixed(1)}" font-size="13" fill="#222" text-anchor="middle">${br(p.comp)} × ${br(p.larg)}${p.dente ? ' (dente)' : ''}</text>`);
+    g.push(`<text x="${cx.toFixed(1)}" y="${(cy + 14).toFixed(1)}" font-size="13" fill="#222" text-anchor="middle">${br(p.comp)} × ${br(p.larg)}${p.dente ? ' (dente)' : ''}${p.furos?.length ? ' (furo)' : ''}</text>`);
   }
   // treliças de reforço (paredes de cima sobre a laje): linha roxa em zigue-zague com o número
   for (const t of tr.filter(v => v.tipo === 'trelica')) {

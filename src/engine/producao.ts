@@ -138,7 +138,7 @@ export function repetidas<T>(xs: T[], chave: (x: T) => string): T[][] {
 }
 export const paredesIguais = (ps: Painel[]) => repetidas(ps, assinParede);
 export const lajesIguais = (pl: PainelLaje[], comTrelica: Set<number>) =>
-  repetidas(pl.filter(p => !comTrelica.has(p.num)), p => [br(p.comp), br(p.larg), p.dente ? `${br(p.dente.x1 - p.dente.x0)}x${br(p.dente.y1 - p.dente.y0)}` : ''].join('|'));
+  repetidas(pl.filter(p => !comTrelica.has(p.num)), p => [br(p.comp), br(p.larg), p.dente ? `${br(p.dente.x1 - p.dente.x0)}x${br(p.dente.y1 - p.dente.y0)}` : '', JSON.stringify((p.furos ?? []).map(f => [f.x0 - p.x0, f.y0 - p.y0, f.x1 - p.x0, f.y1 - p.y0].map(v => Math.round(v * 100))))].join('|'));
 
 // ---------- conferência ----------
 export interface Alerta { nivel: 'erro' | 'atencao'; onde: string; texto: string }

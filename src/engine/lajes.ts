@@ -8,8 +8,14 @@ export interface Ambiente { id: string; pav: string; x0: number; x1: number; y0:
   esp: { o: number; l: number; s: number; n: number };
   externo?: { o: boolean; l: boolean; s: boolean; n: boolean } }  // lado que dá para fora (sem laje do outro lado)
 export interface PainelLaje { num: number; amb: string; pav: string; x0: number; y0: number; x1: number; y1: number; comp: number; larg: number; sentido: 'H' | 'V';
-  dente?: { x0: number; y0: number; x1: number; y1: number } }   // recorte num canto (painel em L para encaixar)
-export const areaLaje = (p: PainelLaje) => p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0);
+  dente?: { x0: number; y0: number; x1: number; y1: number };   // recorte num canto (painel em L para encaixar)
+  furos?: { x0: number; y0: number; x1: number; y1: number; nome?: string }[] }   // furos que atravessam o painel (coordenadas da planta)
+export const areaFuros = (p: { furos?: { x0: number; y0: number; x1: number; y1: number }[] }) => (p.furos ?? []).reduce((s, f) => s + (f.x1 - f.x0) * (f.y1 - f.y0), 0);
+export const areaLaje = (p: PainelLaje) => p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0) - areaFuros(p);
+// furo no sistema local do painel: u = comprimento (sentido do vão), v = largura
+export const furosLocal = (p: PainelLaje) => (p.furos ?? []).map(f => p.sentido === 'H'
+  ? { u0: f.x0 - p.x0, u1: f.x1 - p.x0, v0: f.y0 - p.y0, v1: f.y1 - p.y0, nome: f.nome }
+  : { u0: f.y0 - p.y0, u1: f.y1 - p.y0, v0: f.x0 - p.x0, v1: f.x1 - p.x0, nome: f.nome });
 export interface LajeAmb extends Ambiente { apoioLado?: Record<'o' | 'l' | 's' | 'n', number>; incluida: boolean; sentido: 'H' | 'V' | null; vao: number; aviso?: string; info?: string; vigas: number[]; apoiosParede: number[] }
 
 const agrupa = (vs: number[], tol = 0.06) => {
@@ -414,6 +420,13 @@ export function modularLajes(ambs: Ambiente[], r: Regras, aj: Ajustes, ts: Trech
         q.comp = a1 - a0; q.larg = w;
       }
     }
+  }
+  // furos pedidos (shaft, prumada): ficam no painel que os contém (a parte que cai dentro de cada painel)
+  for (const f of aj.lajeFuros ?? []) for (const p of P) {
+    if (p.pav !== f.pav) continue;
+    const x0 = Math.max(f.x0, p.x0), x1 = Math.min(f.x1, p.x1), y0 = Math.max(f.y0, p.y0), y1 = Math.min(f.y1, p.y1);
+    if (x1 - x0 < 0.02 || y1 - y0 < 0.02) continue;
+    (p.furos ??= []).push({ x0, y0, x1, y1, nome: f.nome });
   }
   return { ambs: res, paineis: P };
 }

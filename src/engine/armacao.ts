@@ -34,7 +34,12 @@ export const POSL: Record<string, [number, string]> = {
   RI2: [12.5, 'Reforço inferior ø12,5 sob parede de cima, gancho 90° nas pontas'], HI: [5.0, 'Horizontal inferior: distribuição ø5,0 atravessado c/20, embaixo (NBR 6118: ≥ 0,9 cm²/m)'],
   VS1: [8.0, 'Vertical superior: negativo ø8,0 nas pontas (L/4) ou corrido sob parede de cima'], VS2: [8.0, 'Vertical superior: borda, 2 ø8,0 em cada lateral'],
   VS3: [5.0, 'Vertical superior: construtivo ø5,0 corrido'], HS: [4.2, 'Horizontal superior: atravessado c/30, em cima'],
+  RF1: [8.0, 'Reforço do furo: 2 ø8,0 embaixo de cada lado do furo, no sentido do vão, passando 40 cm além do furo'],
+  RF2: [8.0, 'Reforço do furo: 2 ø8,0 embaixo atravessados em cada borda do furo, passando 40 cm além do furo'],
 };
+// furo na laje (NBR 6118, 13.2.5 e 20.3): o ferro cortado pelo furo é reposto dos lados (RF1), a borda do furo leva barra atravessada (RF2)
+// e em volta do furo fica 10 cm maciço (sem isopor). Furo maior que 1/10 do vão: verificação do responsável técnico.
+export const FURO_MAC = 0.10, FURO_LB = 0.40;
 export const comp = (b: Barra) => b.c ?? Math.hypot(b.x1 - b.x0, b.y1 - b.y0);
 
 function armar(L: number, Hx: (x: number) => number, ab: Vao[], P: (string | null)[], r: Regras, portasPilar = true, passoH = PASSO_H, passoInf?: number) {   // P[2]/P[8]: horizontal de baixo/de cima
@@ -135,6 +140,8 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
     const [u0, u1, v0, v1] = p.sentido === 'H' ? [d.x0 - p.x0, d.x1 - p.x0, d.y0 - p.y0, d.y1 - p.y0] : [d.y0 - p.y0, d.y1 - p.y0, d.x0 - p.x0, d.x1 - p.x0];
     ab.push({ x0: v0, x1: v1, y0: u0, y1: u1, porta: false, tag: 'recorte' });
   }
+  const FL = (p.furos ?? []).map(f => p.sentido === 'H' ? [f.x0 - p.x0, f.x1 - p.x0, f.y0 - p.y0, f.y1 - p.y0] : [f.y0 - p.y0, f.y1 - p.y0, f.x0 - p.x0, f.x1 - p.x0]);
+  for (const [u0, u1, v0, v1] of FL) ab.push({ x0: v0, x1: v1, y0: u0, y1: u1, porta: false, tag: 'FURO' });
   const a = armar(W, () => Lc, ab, ['VI', 'VS1', 'HI', 'VI', 'VS2', 'L6', null, null, 'HS'], r, false, PASSO_T, PASSO_HI);
   const T = [...Tin];
   if (trelBorda) for (let zi = 0; zi < Math.min(2, a.zon.length); zi++) {   // treliça nas duas laterais do painel
@@ -178,6 +185,14 @@ export function armarLaje(p: PainelLaje, Tin: Trel[], r: Regras, esp: number, tr
       : rf.modo === 'atravessa' ? Array.from({ length: rf.n }, (_, i) => COB + (W - 2 * COB) * (rf.n > 1 ? i / (rf.n - 1) : 0.5))
       : Array.from({ length: rf.n }, (_, i) => rf.pos - rf.faixa / 2 + COB + (rf.faixa - 2 * COB) * (rf.n > 1 ? i / (rf.n - 1) : 0.5));
     for (const x of xs) novo.push({ f, x0: x + 0.012, y0: COB, x1: x + 0.012, y1: Lc - COB });
+  }
+  // furos: reforço em volta (RF1 no sentido do vão, RF2 atravessado) e faixa maciça de 10 cm
+  for (const [u0, u1, v0, v1] of FL) {
+    const ya = Math.max(COB, u0 - FURO_LB), yb = Math.min(Lc - COB, u1 + FURO_LB), xa = Math.max(COB, v0 - FURO_LB), xb = Math.min(W - COB, v1 + FURO_LB);
+    for (const x of [v0 - 0.04, v0 - 0.08, v1 + 0.04, v1 + 0.08]) if (x > COB - 1e-6 && x < W - COB + 1e-6) novo.push({ f: 'RF1', x0: x, y0: ya, x1: x, y1: yb });
+    for (const y of [u0 - 0.04, u0 - 0.08, u1 + 0.04, u1 + 0.08]) if (y > COB + 0.02 && y < Lc - COB - 0.02) novo.push({ f: 'RF2', x0: xa, y0: y, x1: xb, y1: y });
+    ref.push({ modo: 'longo', pos: (v0 + v1) / 2, i0: Math.max(0, u0 - FURO_MAC), i1: Math.min(Lc, u1 + FURO_MAC), faixa: Math.min(W, v1 - v0 + 2 * FURO_MAC), n: 0, bit: 8, porNerv: false, q: 0, Md: 0, Vd: 0, ok: true, macico: false,
+      txt: `furo ${Math.round((v1 - v0) * 100)} x ${Math.round((u1 - u0) * 100)} cm: maciço de ${FURO_MAC * 100} cm em volta (sem isopor) + reforço RF (2 ø8 em cada lado)` });
   }
   const bars = novo.filter(b => b.f !== 'L6').map(b => ['VI', 'RI1', 'RI2'].includes(b.f) ? { ...b, c: Math.hypot(b.x1 - b.x0, b.y1 - b.y0) + 2 * g } : b);
   return { ...a, bars, sobParede: sob, T, esp, ref, apoiosInt: ai, AsTrelSup: AsTS, AsTrelInf: nTrel * TG_INF };
@@ -506,7 +521,7 @@ export function relacao(a: PecaArm, nal: number, laje: boolean): Relacao {
   g.push(['A', [[Math.round((laje ? 1.20 : 0.90) * 100), nal]]]);
   // nomes para a fábrica: só VI, HI, VS e HS (mais PL, ES, VG, CV na parede, T e A); quando a mesma camada e direção tem mais de um ferro
   // (comprimento ou bitola diferente), leva letra: VIa, VIb… O reforço sob parede é um VI; os três ferros de cima da laje são VS
-  const BASE: Record<string, string> = { RI1: 'VI', RI2: 'VI', VS1: 'VS', VS2: 'VS', VS3: 'VS' }, base = (k: string) => BASE[k] ?? k;
+  const BASE: Record<string, string> = { RI1: 'VI', RI2: 'VI', RF1: 'VI', RF2: 'HI', VS1: 'VS', VS2: 'VS', VS3: 'VS' }, base = (k: string) => BASE[k] ?? k;
   const itens = g.flatMap(([k, L]) => L.map(cq => [k, cq] as [string, [number, number]]));
   const ordem = [...new Set(itens.map(([k]) => base(k)))], out: Relacao = [];
   for (const b of ordem) { const I = itens.filter(([k]) => base(k) === b); I.forEach(([k, cq], i) => out.push([I.length > 1 ? b + 'abcdefghijklmnopqrstuvwxyz'[i] : b, [cq], k])); }

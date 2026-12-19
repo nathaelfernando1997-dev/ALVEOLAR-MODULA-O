@@ -4,7 +4,7 @@ import type { PainelLaje } from './lajes.ts';
 import { Folha, type Pagina } from './folhaDoc.ts';
 import {
   armarParede, armarLaje, betaParede, trelicasDoPainel, alcas, relacao, pesoPeca, verLaje, verParede, manuseio, tgDaEsp, comp, fam, bitDe, kgmDe, kgRel,
-  POS, POSL, COB, ALCA_CAP, COEF_ICA, ALCA_KEY, TG_KG, tgDesc, pp, G_REV, Q_USO, GF, lb, type PecaArm, type Relacao, type VigaTrel,
+  POS, POSL, COB, FURO_MAC, ALCA_CAP, COEF_ICA, ALCA_KEY, TG_KG, tgDesc, pp, G_REV, Q_USO, GF, lb, type PecaArm, type Relacao, type VigaTrel,
   escolherPositivo, asSupLaje, usarCargas, usarArmLaje,
 } from './armacao.ts';
 
@@ -19,7 +19,7 @@ export interface Detalhamento { paginas: Pagina[]; linhas: LinhaAco[]; tipos: nu
 
 const INK = '#111111';
 // cores: inferiores em vermelho/laranja, superiores em azuis; pilar, estribo, verga e contraverga à parte
-const COR: Record<string, string> = { VI: '#b03a2e', HI: '#d35400', RI1: '#b03a2e', RI2: '#b03a2e', VS: '#1a5276', VS1: '#1a5276', VS2: '#1a5276', VS3: '#1a5276', HS: '#3949ab',
+const COR: Record<string, string> = { VI: '#b03a2e', HI: '#d35400', RI1: '#b03a2e', RI2: '#b03a2e', RF1: '#b03a2e', RF2: '#d35400', VS: '#1a5276', VS1: '#1a5276', VS2: '#1a5276', VS3: '#1a5276', HS: '#3949ab',
   PL: '#6e2c00', ES: '#6c3483', VG: '#9a7d0a', CV: '#7d6608', T: '#7d3c98', A: '#c0392b' };
 const DUAS_FACES = new Set<string>();   // (antes: posições das 2 faces juntas; agora cada camada tem a sua)
 const br = (v: number, n = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -126,7 +126,8 @@ function nomear(k: string, c: number, Lc: number, esp: number, laje: boolean) {
   return (laje ? { VI: `INFERIOR · nervuras e bordas · gancho ${cm(esp - 0.05)} cm nas pontas`, HI: 'INFERIOR · atravessado embaixo',
     HS: 'SUPERIOR · atravessado em cima', VS3: 'SUPERIOR · corrido em cada nervura', VS2: 'SUPERIOR · borda (2 em cada lateral)',
     T: 'treliça · em cima dos ferros de baixo', A: 'alça de içamento · pernas de 50 cm',
-    RI1: 'INFERIOR · REFORÇO sob parede de cima', RI2: 'INFERIOR · REFORÇO sob parede de cima' }
+    RI1: 'INFERIOR · REFORÇO sob parede de cima', RI2: 'INFERIOR · REFORÇO sob parede de cima',
+    RF1: 'INFERIOR · REFORÇO DO FURO (2 de cada lado)', RF2: 'INFERIOR · REFORÇO DO FURO (atravessado nas bordas)' }
     : { VI: 'INFERIOR (face na mesa) · em pé em cada nervura', HI: 'INFERIOR (face na mesa) · deitado', VS: 'SUPERIOR (face de cima) · em pé em cada nervura', HS: 'SUPERIOR (face de cima) · deitado',
     PL: 'pilar: pontas e lados das portas', ES: 'estribo do pilar (7 x 9 cm)', VG: 'verga (2 em cada face)', CV: 'contraverga (2 em cada face)',
     A: 'alça · metade em cima, metade embaixo' } as Record<string, string>)[f] ?? '';
@@ -308,12 +309,13 @@ function analisar0(E: EntradaArm, laje: boolean, neg: number) {
       } : undefined);
     a.bal = E.balanco?.(p) ?? [0, 0];
     a.bitPos = escolherPositivo(a, esp, R.lajeApoio ?? 0.06, a.bal).bit;   // positivo pela verificação (ø6,3 → ø8,0 → ø10,0)
-    const k = JSON.stringify([cargasDaLaje(p.pav), Math.round(cargaLinha(p.pav) * 10), esp, a.bitPos, (a.apoiosInt ?? []).map(v => Math.round(v * 100)), a.bal.map(v => Math.round(v * 100)), Math.round(p.larg * 100), Math.round(p.comp * 100), p.dente ?? null, a.T.map(t => [t.vert, Math.round(t.pos * 100), Math.round(t.i0 * 100), Math.round(t.i1 * 100)]).sort(), (a.ref ?? []).map(r => r.txt)]);
+    const k = JSON.stringify([cargasDaLaje(p.pav), Math.round(cargaLinha(p.pav) * 10), esp, a.bitPos, (a.apoiosInt ?? []).map(v => Math.round(v * 100)), a.bal.map(v => Math.round(v * 100)), Math.round(p.larg * 100), Math.round(p.comp * 100), p.dente ?? null, (p.furos ?? []).map(f => [f.x0 - p.x0, f.y0 - p.y0, f.x1 - p.x0, f.y1 - p.y0].map(v => Math.round(v * 100))), a.T.map(t => [t.vert, Math.round(t.pos * 100), Math.round(t.i0 * 100), Math.round(t.i1 * 100)]).sort(), (a.ref ?? []).map(r => r.txt)]);
     const g = grupos.get(k); if (g) { g.g.push(p); continue; }
-    const area = p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0), w = pesoPeca(p.larg, p.comp, area, [], esp, R);
+    const area = p.comp * p.larg - (p.dente ? (p.dente.x1 - p.dente.x0) * (p.dente.y1 - p.dente.y0) : 0) - (p.furos ?? []).reduce((s, f) => s + (f.x1 - f.x0) * (f.y1 - f.y0), 0), w = pesoPeca(p.larg, p.comp, area, [], esp, R);
     const fIso = (R.isoporLarg ?? 0.12) / ((R.isoporLarg ?? 0.12) + (R.isoporEspaco ?? 0.03)) * (R.isoporAlt ?? 0.09);   // m³ de isopor por m² de laje
     for (const y of a.apoiosInt ?? []) { const ex = 0.20 * p.larg * ((R.isoporLarg ?? 0.12) / ((R.isoporLarg ?? 0.12) + (R.isoporEspaco ?? 0.03)) * (R.isoporAlt ?? 0.09)); void y; w.vol += ex; w.kg += ex * (R.densidade ?? 2500); }   // faixa maciça de 20 cm sobre cada apoio do meio
-    for (const rf of a.ref ?? []) { const ex = (rf.macico ? p.larg * p.comp : rf.modo === 'longo' ? rf.faixa * (rf.i1 - rf.i0) : rf.faixa * Math.min(p.larg, rf.i1 - rf.i0)) * fIso; w.vol += ex; w.kg += ex * (R.densidade ?? 2500); }
+    for (const rf of a.ref ?? []) { const fu = rf.txt.startsWith('furo') ? a.ab.filter(v => v.tag === 'FURO' && Math.abs((v.x0 + v.x1) / 2 - rf.pos) < 0.01).reduce((s, v) => s + (v.x1 - v.x0) * (v.y1 - v.y0), 0) : 0;
+      const ex = ((rf.macico ? p.larg * p.comp : rf.modo === 'longo' ? rf.faixa * (rf.i1 - rf.i0) : rf.faixa * Math.min(p.larg, rf.i1 - rf.i0)) - fu) * fIso; w.vol += ex; w.kg += ex * (R.densidade ?? 2500); }
     const al = alcas(a, w.kg, true);
     grupos.set(k, { g: [p], a, rel: relacao(a, al.pts.length, true), kg: w.kg, vol: w.vol, area: w.area, alc: al.pts, ntrab: al.ntrab, tg, esp });
   } else for (const p of E.ps) {
@@ -395,7 +397,7 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
     const cods = g.map(cod).join(', ');
     F.t(15, 267.5, 'PEÇAS DESTE TIPO:', 6.2, { bold: true }); F.t(45, 267.5, cods.length < 150 ? cods : cods.slice(0, 150) + ' …', 6.6, { bold: true, color: '#1f3b57' });
     // 4 vistas, uma para cada camada e direção, na ordem de montagem
-    const GR: [string, string[], string][] = laje ? [['1º  VI · VERTICAL INFERIOR + TRELIÇAS', ['VI', 'RI1', 'RI2', 'T'], '#b03a2e'], ['2º  HI · HORIZONTAL INFERIOR', ['HI'], '#d35400'],
+    const GR: [string, string[], string][] = laje ? [['1º  VI · VERTICAL INFERIOR + TRELIÇAS', ['VI', 'RI1', 'RI2', 'RF1', 'T'], '#b03a2e'], ['2º  HI · HORIZONTAL INFERIOR', ['HI', 'RF2'], '#d35400'],
       ['3º  VS · VERTICAL SUPERIOR + ALÇAS', ['VS1', 'VS3', 'VS2', 'A'], '#1a5276'], ['4º  HS · HORIZONTAL SUPERIOR', ['HS'], '#3949ab']]
       : [['1º  VI · VERTICAL INFERIOR + PILARES', ['VI', 'PL', 'ES'], '#b03a2e'], ['2º  HI · HORIZONTAL INFERIOR + VERGAS', ['HI', 'VG', 'CV'], '#d35400'],
       ['3º  VS · VERTICAL SUPERIOR + ALÇAS', ['VS', 'A'], '#1a5276'], ['4º  HS · HORIZONTAL SUPERIOR', ['HS'], '#3949ab']];
@@ -423,7 +425,8 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
     (laje ? ['1. Espaçadores de 2,5 cm na forma', '2. Jogo INFERIOR (folha 1/2): VI e HI', '3. Treliças em cima dos ferros de baixo', '4. Isopor entre as nervuras', '5. Jogo SUPERIOR (folha 2/2): VS e HS', '6. Alças na face de cima · conferir e concretar']
       : ['1. Espaçadores de 2,5 cm na forma', '2. INFERIOR: HI deitado nos espaçadores, VI em pé por cima', '3. Pilares (PL + estribos ES) e vergas (VG / CV)', '4. Isopor entre as nervuras (VI fica na nervura)', '5. SUPERIOR: VS nas nervuras, HS deitado por cima', '6. Alças · conferir e concretar'])
       .forEach((s, i) => F.t(xd, 59.5 - dsf - i * (dsf ? 3.5 : 3.9), s, 5.6));
-    if (laje && t.a.ref?.length) {
+    const furos = laje ? t.a.ab.filter(v => v.tag === 'FURO') : [];
+    if (laje && t.a.ref?.some(r => r.q > 0)) {
       const wrap = (txt: string, n = 64) => { const o: string[] = []; let c = ''; for (const w of txt.split(' ')) { if ((c + ' ' + w).trim().length > n) { o.push(c); c = w; } else c = (c + ' ' + w).trim(); } if (c) o.push(c); return o; };
       let yy = 30;
       F.t(158, yy, 'REFORÇO EMBAIXO DE PAREDE DO PAVIMENTO DE CIMA', 6, { bold: true, color: '#d35400' });
@@ -437,6 +440,15 @@ export function detalhar(E: EntradaArm, laje: boolean): Detalhamento {
         yy -= 3.6; F.t(158, yy, `Parede ${rf.modo === 'longo' ? 'ao longo do vão' : 'atravessando o painel'}${n > 1 ? ` (×${n})` : ''} · ${br(rf.q, 1)} kN/m · Md ${br(rf.Md, 1)} kN.m${rf.modo === 'atravessa' ? '/m' : ''}`, 5.2);
         for (const ln of lns) { yy -= 3.3; F.t(158, yy, ln, 5.4, { bold: true, color: rf.ok ? '#d35400' : '#b03a2e' }); }
       }
+    }
+    if (furos.length) {
+      const wr = (txt: string, n = 62) => { const o: string[] = []; let c = ''; for (const w of txt.split(' ')) { if ((c + ' ' + w).trim().length > n) { o.push(c); c = w; } else c = (c + ' ' + w).trim(); } if (c) o.push(c); return o; };
+      let yf = t.a.ref?.some(r => r.q > 0) ? 17 : 31;
+      F.t(158, yf, `FURO${furos.length > 1 ? 'S' : ''} NA LAJE (prumada / shaft)`, 6, { bold: true, color: '#d35400' });
+      const lns = [...furos.map(v => `${cm(v.x1 - v.x0)} x ${cm(v.y1 - v.y0)} cm: ${cm(v.x0)} cm da borda esq. e ${cm(v.y0)} cm de baixo`),
+        ...wr(`Maciço de ${FURO_MAC * 100} cm em volta (sem isopor) · ferro cortado no furo · reforço RF (2 ø8 de cada lado, +40 cm) · forma do furo presa na mesa`),
+        ...wr('Furo perto do apoio ou maior que 1/10 do vão: conferir com o responsável técnico')];
+      for (const ln of lns) { yf -= 3.2; if (yf < 6) break; F.t(158, yf, ln, 5.1, { color: ln.startsWith('Furo perto') ? '#b03a2e' : '#222222' }); }
     }
     const ok = ver[it].ok && kpa <= ALCA_CAP && (t.a.ref ?? []).every(r => r.ok);
     F.t(xd, 35.5, ok ? `Cálculo conferido ✓ (verificações na folha ${String(TOTAL).padStart(2, '0')})` : 'ATENÇÃO: verificação não atendida — ver folha de verificações', 5.6, { color: ok ? '#1e8449' : '#b03a2e', bold: true });
