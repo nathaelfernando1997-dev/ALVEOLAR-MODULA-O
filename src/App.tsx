@@ -2474,7 +2474,7 @@ function Folhas({ ativos: todos, soPavs, calc, leitura, arqDe, nome, novo, regra
     if (ps.length) {
       add(pav.id + 'p', `PLANTA DE MONTAGEM DAS PAREDES — ${pav.nome.toUpperCase()}`,
         <div className="desenho"><SvgFolha vb={q.vb} html={plantaConteudo(leitura, pav, ps, calc.vaos.filter(v => v.pav === pav.id), arqDe(pav.box), q)} /></div>,
-        '■ vermelho: número do painel · azul: cota da parede (painel = cota − desconto) · rosa: porta / janela');
+        '■ vermelho: número do painel · azul: cota da parede (painel = cota − desconto) · rosa: porta / janela · faixa rosa cheia: vão no painel, na posição de fábrica');
       const ordem = prod.ordens.get(pav.id)!;
       add(pav.id + 's', `SEQUÊNCIA DE MONTAGEM DAS PAREDES — ${pav.nome.toUpperCase()}`,
         <div className="desenho"><SvgFolha vb={q.vb} html={arqSvg(q, arqDe(pav.box)) + sequenciaConteudo(ps, ordem, q)} /></div>,
