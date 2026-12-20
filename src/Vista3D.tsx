@@ -39,7 +39,9 @@ function caixas(o: Props3D): Caixa[] {
       const txt = `${cod} · parede ${(b - a).toFixed(2)} × ${p.H.toFixed(2)} m${p.recortes.length ? ' · ' + p.recortes.map(r => r.tipo).join(', ') : ''} · ${pav.nome}`.replace(/(\d)\.(\d)/g, '$1,$2');
       const ped: [number, number, number, number][] = [];
       let s = a;
-      for (const r of [...p.recortes].sort((m, n) => m.dl - n.dl)) {
+      // painel girado (montado virado): na obra o recorte fica espelhado em relação à fábrica — o 3D mostra como fica montado
+      const gir = /painel girado/.test(p.aviso ?? ''), Lp = b - a;
+      for (const r of p.recortes.map(q => gir ? { ...q, dl: Lp - q.dl - q.w } : q).sort((m, n) => m.dl - n.dl)) {
         const u0 = Math.max(a, a + r.dl), u1 = Math.min(b, a + r.dl + r.w), h0 = r.base, h1 = r.base + r.h;
         if (u0 > s + 1e-3) ped.push([s, u0, 0, p.H]);
         if (h0 > 1e-3) ped.push([u0, u1, 0, h0]);
