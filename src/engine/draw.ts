@@ -95,7 +95,8 @@ export function plantaConteudo(L: Leitura, pav: Pavimento, ps: Painel[], vaos: V
   // vão de verdade no painel (posição de fábrica): pode ser diferente do desenho (janela centralizada, acerto na ponta)
   for (const p of ps) for (const r of p.recortes) {
     if (!/^[PJ]/i.test(r.tipo)) continue;
-    const s0 = Math.min(p.a, p.b) + r.dl, s1 = s0 + r.w, e = 0.10;
+    // painel girado (montado virado): o recorte de fábrica fica espelhado na planta
+    const gir = /painel girado/.test(p.aviso ?? ''), s0 = Math.min(p.a, p.b) + (gir ? p.larg - r.dl - r.w : r.dl), s1 = s0 + r.w, e = 0.10;
     const [x0, y0, x1, y1] = p.o === 'H' ? [s0, p.c - e, s1, p.c + e] : [p.c - e, s0, p.c + e, s1];
     g.push(`<rect x="${X(Math.min(x0, x1)).toFixed(1)}" y="${Y(Math.max(y0, y1)).toFixed(1)}" width="${Math.abs(X(x1) - X(x0)).toFixed(1)}" height="${Math.abs(Y(y1) - Y(y0)).toFixed(1)}" fill="${ROSA}" fill-opacity="0.55" stroke="${ROSA}" stroke-width="1.5"/>`);
   }
