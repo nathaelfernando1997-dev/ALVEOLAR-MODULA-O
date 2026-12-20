@@ -21,6 +21,9 @@ export interface Regras {
   boneca: number;          // 0,10 lateral e embaixo
   acrescimoLargura: number;// +0,10 nos recortes
   janelaDesce: number;     // 0,05 (recorte desce e sobe 5 cm)
+  acrescimoPorta?: number;  // vão da porta maior em (m) — se vazio, usa acrescimoLargura
+  acrescimoJanela?: number; // vão da janela maior em (m) — se vazio, usa acrescimoLargura
+  bonecaFica?: boolean;     // a boneca da ponta NÃO é retirada na obra: o recorte já sai da fábrica com o vão todo
   espMin: number; espMax: number; // espessura de parede reconhecida (m)
   minParede: number;       // trecho mínimo para virar painel
   naoFabricar: number;     // abaixo disso marca "n fabricar"
@@ -648,7 +651,7 @@ export function trechos(L: Leitura, pav: Pavimento, quadro: Esquadria[], r: Regr
     const m = (v.a + v.b) / 2;
     if (!q) return { a: v.a, b: v.b, tag: tag === 'livre' ? null : tag, tipo: tag === 'livre' ? 'vão livre' : tag, w: v.b - v.a, x0: v.a, x1: v.b, base: 0, h: Hh, inteiro: true, topo: Hh, key };
     const janela = q.tag.startsWith('J');
-    let w = q.larg + r.acrescimoLargura;
+    let w = q.larg + (janela ? r.acrescimoJanela || r.acrescimoLargura : r.acrescimoPorta || r.acrescimoLargura);
     let base: number, h: number;
     if (janela) { base = q.peit - r.janelaDesce - dB; h = q.alt + 2 * r.janelaDesce; }
     else { base = r.boneca; h = q.alt - dB; }   // dB: pé da parede acima do piso acabado (alturas do quadro são do piso)   // porta: boneca embaixo + altura do quadro
@@ -794,7 +797,7 @@ export function acertarRecortesNaPonta(P: Painel[], r: Regras) {
   const bl = r.boneca;
   for (const p of P) for (const rc of p.recortes) {
     if (!rc.ponta || !rc.vaoFinal) continue;
-    const w = Math.min(rc.vaoFinal - bl, p.larg - 2 * bl);
+    const w = Math.min(rc.vaoFinal - (r.bonecaFica ? 0 : bl), p.larg - 2 * bl);
     if (w <= 0.2) continue;
     rc.w = w;
     rc.dl = rc.ponta === 'ini' ? bl : p.larg - bl - w;
@@ -908,15 +911,18 @@ export function paineis(ts: Trecho[], r: Regras, aj: Ajustes, Halto: Record<stri
             // a porta/janela que passa da ponta do painel (desenhada colada na parede do lado) perderia largura:
             // ela é deslocada para dentro do painel o necessário para o vão final (sem a boneca) ter a largura toda
             const desl = (cm: number) => (cm >= 1 ? ` · posição acertada na ponta para o vão ficar com ${Math.round(o.w * 100)} cm` : '');
+            const fica = !!r.bonecaFica, bf = fica ? bl : 0;   // boneca que fica: o vão inteiro já sai no recorte
+            const txtB = fica ? `boneca de ${Math.round(bl * 100)} cm na ponta (fica, não é retirada)` : `boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem`;
             if (fim < bl - 1e-6 && ini >= bl - 1e-6 && larg - ini - bl > 0.2) {
-              const ini2 = Math.max(bl, Math.min(ini, larg - o.w));
-              dl = ini2; w = larg - ini2 - bl;
-              aviso = `${o.tipo}: vão até a ponta do painel — boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem${desl(Math.round((ini - ini2) * 100))}`;
+              const ini2 = Math.max(bl, Math.min(ini, larg - o.w - bf));
+              dl = ini2; w = Math.min(larg - ini2 - bl, fica ? o.w : Infinity);
+              aviso = `${o.tipo}: vão até a ponta do painel — ${txtB}${desl(Math.round((ini - ini2) * 100))}`;
             } else if (ini < bl - 1e-6 && fim >= bl - 1e-6 && o.x0 + o.w - pa - bl > 0.2) {
-              const fimV = Math.min(larg - bl, Math.max(o.x0 + o.w - pa, o.w));
-              dl = bl; w = fimV - bl;
-              aviso = `${o.tipo}: vão até a ponta do painel — boneca de ${Math.round(bl * 100)} cm na ponta, retirar após a montagem${desl(Math.round((fimV - (o.x0 + o.w - pa)) * 100))}`;
+              const fimV = Math.min(larg - bl, Math.max(o.x0 + o.w - pa, o.w + bf));
+              dl = bl; w = Math.min(fimV - bl, fica ? o.w : Infinity);
+              aviso = `${o.tipo}: vão até a ponta do painel — ${txtB}${desl(Math.round((fimV - (o.x0 + o.w - pa)) * 100))}`;
             }
+            if (fica && w < o.w - 1e-3) aviso = (aviso ? aviso + ' · ' : '') + `${o.tipo}: VÃO MENOR QUE O PEDIDO (${Math.round(w * 100)} de ${Math.round(o.w * 100)} cm) — painel estreito, mudar a divisão`;
           }
           let base = o.base, h = o.h;
           if (base < r.boneca && !o.continua) { h -= r.boneca - base; base = r.boneca; }
